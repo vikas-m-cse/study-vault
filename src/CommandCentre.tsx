@@ -7,12 +7,14 @@ import type { Resource } from "./types/resource";
 import type { Subject } from "./Subjects";
 import "./nexus-command-centre.css";
 import { getMastery, learningPriority, masteryPercent } from "./services/learningCore";
+import { buildAdaptivePlan } from "./services/adaptivePlanner";
+import { getAllNotes } from "./services/noteStorage";
 
 type Props = {
   resources: Resource[];
   subjects: Subject[];
   onAddResource: () => void;
-  onOpenReview: () => void;
+  onOpenReview: (noteId?: string) => void;
   onOpenTimetable: () => void;
   onOpenFocus: () => void;
 };
@@ -66,6 +68,15 @@ export default function CommandCentre({
   const [blocks, setBlocks] = useState<PlannerBlock[]>(readPlan);
   const [completions, setCompletions] = useState(readCompletions);
   const [mastery, setMastery] = useState<MasteryMap>(getMastery);
+  const [noteDetails, setNoteDetails] = useState<Record<string, { title: string; subjectId?: number }>>({});
+
+  useEffect(() => {
+    let active = true;
+    getAllNotes().then((notes) => {
+      if (active) setNoteDetails(Object.fromEntries(notes.map((note) => [note.id, { title: note.title, subjectId: note.subjectId }])));
+    }).catch(() => { /* Adaptive suggestions remain usable without note titles. */ });
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     const refresh = () => {
@@ -100,6 +111,7 @@ export default function CommandCentre({
   const timeline = dayBlocks.filter((block) => !doneIds.includes(block.id) && minutes(block.end) > clockMinutes).slice(0, 3);
 
   const concepts = Object.values(mastery);
+  const adaptiveSuggestions = useMemo(() => buildAdaptivePlan(mastery, now.getTime()), [mastery, now]);
   const dueConcepts = concepts.filter((concept) => !concept.nextReviewAt || concept.nextReviewAt <= now.getTime()).length;
   const averageMastery = concepts.length
     ? Math.round(concepts.reduce((sum, concept) => sum + masteryPercent(concept), 0) / concepts.length)
@@ -203,6 +215,40 @@ export default function CommandCentre({
           )}
           <div className="nexus-timeline-foot"><span><CheckCircle2 size={14} /> {completedCount} completed</span><span>{dayBlocks.length - completedCount} remaining</span></div>
         </article>
+      </section>
+
+      <section className="nexus-panel nexus-adaptive-panel">
+        <div className="nexus-panel-heading">
+          <div><span className="nexus-overline">03 / ADAPTIVE STUDY PLAN</span><h2>Your next best study sessions</h2></div>
+          <span className="nexus-subject-count">Suggestions · You decide</span>
+        </div>
+        {adaptiveSuggestions.length ? (
+          <div className="nexus-adaptive-list">
+            {adaptiveSuggestions.map((suggestion) => {
+              const note = noteDetails[suggestion.noteId];
+              const subjectName = note?.subjectId === undefined ? undefined : subjects.find((subject) => subject.id === note.subjectId)?.name;
+              return (
+                <article className="nexus-adaptive-item" key={suggestion.conceptId}>
+                  <div className="nexus-adaptive-main">
+                    <span className="nexus-adaptive-status">{suggestion.status}</span>
+                    <strong>{note?.title ?? "Learning concept"}</strong>
+                    <span className="nexus-adaptive-action">{suggestion.action.label}{subjectName ? ` · ${subjectName}` : ""}</span>
+                    <p>{suggestion.action.reason}</p>
+                    <small>{suggestion.durationMinutes} min suggested · Priority {suggestion.priority}/100</small>
+                  </div>
+                  <button className="nexus-adaptive-start" onClick={() => onOpenReview(suggestion.noteId)}>Start session <ArrowRight size={14} /></button>
+                </article>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="nexus-empty-learning">
+            <BrainCircuit size={20} />
+            <p>Review a note once to start building your adaptive study plan. StudyVault will use your recall, confidence and review history to suggest what to practise next.</p>
+            <button className="nexus-panel-cta" onClick={() => onOpenReview()}>Open Review <ArrowRight size={14} /></button>
+          </div>
+        )}
+        <p className="nexus-adaptive-footnote">These are explainable suggestions based on your learning history. Your timetable is never changed automatically.</p>
       </section>
 
       <section className="nexus-bottom-grid">
