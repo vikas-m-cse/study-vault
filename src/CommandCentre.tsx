@@ -169,7 +169,7 @@ export default function CommandCentre({
         <article className="nexus-metric-card">
           <span className="nexus-metric-icon amber"><Flame size={18} /></span>
           <div><small>REVIEW QUEUE</small><strong>{dueConcepts}</strong><span>New or due concepts</span></div>
-          <button className="nexus-metric-link" onClick={onOpenReview}>Open queue <ArrowRight size={13} /></button>
+          <button className="nexus-metric-link" onClick={() => onOpenReview()}>Open queue <ArrowRight size={13} /></button>
         </article>
         <article className="nexus-metric-card">
           <span className="nexus-metric-icon blue"><BookOpen size={18} /></span>
@@ -193,7 +193,7 @@ export default function CommandCentre({
           <div className="nexus-recommendation">
             <span className="nexus-recommendation-icon"><Zap size={17} /></span>
             <div><small>ADAPTIVE RECOMMENDATION</small><strong>{priorityLabel}</strong><p>{priorityReason}</p></div>
-            <button aria-label="Open recommended learning activity" onClick={onOpenReview}><ArrowRight size={17} /></button>
+            <button aria-label="Open recommended learning activity" onClick={() => onOpenReview()}><ArrowRight size={17} /></button>
           </div>
         </article>
 
@@ -263,7 +263,7 @@ export default function CommandCentre({
           ) : (
             <div className="nexus-empty-learning"><BookOpen size={20} /><p>Start reviewing notes to build your learning intelligence profile.</p></div>
           )}
-          <button className="nexus-panel-cta" onClick={onOpenReview}>Continue learning <ArrowRight size={15} /></button>
+          <button className="nexus-panel-cta" onClick={() => onOpenReview()}>Continue learning <ArrowRight size={15} /></button>
         </article>
         <article className="nexus-panel nexus-subject-panel">
           <div className="nexus-panel-heading"><div><span className="nexus-overline">04 / YOUR LEARNING SPACES</span><h2>Active subjects</h2></div><span className="nexus-subject-count">{subjects.length} spaces</span></div>
