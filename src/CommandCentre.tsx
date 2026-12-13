@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   Activity, ArrowRight, BookOpen, BrainCircuit, CalendarClock, CheckCircle2,
-  Clock3, Flame, Plus, Sparkles, Target, Timer, TrendingUp, Zap,
+  Clock3, Flame, Plus, Sparkles, Target, TrendingUp, Zap,
 } from "lucide-react";
 import type { Resource } from "./types/resource";
 import type { Subject } from "./Subjects";
