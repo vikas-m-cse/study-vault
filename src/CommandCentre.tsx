@@ -111,7 +111,7 @@ export default function CommandCentre({
   const timeline = dayBlocks.filter((block) => !doneIds.includes(block.id) && minutes(block.end) > clockMinutes).slice(0, 3);
 
   const concepts = Object.values(mastery);
-  const adaptiveSuggestions = useMemo(() => buildAdaptivePlan(mastery, now.getTime()), [mastery, now]);
+  const adaptiveSuggestions = buildAdaptivePlan(mastery, now.getTime());
   const dueConcepts = concepts.filter((concept) => !concept.nextReviewAt || concept.nextReviewAt <= now.getTime()).length;
   const averageMastery = concepts.length
     ? Math.round(concepts.reduce((sum, concept) => sum + masteryPercent(concept), 0) / concepts.length)
