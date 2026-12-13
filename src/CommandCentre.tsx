@@ -187,7 +187,7 @@ export default function CommandCentre({
             <p>{missionReason}</p>
             <div className="nexus-mission-footer">
               <span><Clock3 size={14} /> {currentBlock ? `Ends ${formatTime(currentBlock.end)}` : nextBlock ? `Next at ${formatTime(nextBlock.start)}` : "Flexible time"}</span>
-              <button onClick={dueConcepts > 0 ? onOpenReview : onOpenFocus}>{dueConcepts > 0 ? "Start review" : "Start focus"} <ArrowRight size={14} /></button>
+              <button onClick={() => dueConcepts > 0 ? onOpenReview() : onOpenFocus()}>{dueConcepts > 0 ? "Start review" : "Start focus"} <ArrowRight size={14} /></button>
             </div>
           </div>
           <div className="nexus-recommendation">
