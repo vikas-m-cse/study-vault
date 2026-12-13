@@ -255,7 +255,7 @@ describe("Notes and application regression", () => {
     it("renders the existing application shell and Notes navigation", async () => {
         const user = userEvent.setup();
         render(<App />);
-        expect(await screen.findByRole("heading", { name: /Build knowledge.*that stays\./i })).toBeTruthy();
+        expect(await screen.findByRole("heading", { name: /Your day, in motion\./i })).toBeTruthy();
         await user.click(screen.getByRole("button", { name: "Notes" }));
         expect(await screen.findByRole("heading", { name: /Give your ideas.*room to grow\./i })).toBeTruthy();
         fireEvent.keyDown(window, { key: "k", ctrlKey: true });
