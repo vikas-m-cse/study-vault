@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
-    BookOpen, CalendarDays, FilePlus2, Grip, Search, Timer, X, ChevronRight, StickyNote,
+    BookOpen, CalendarDays, FilePlus2, Grip, Search, Timer, X, ChevronRight, StickyNote, LayoutDashboard,
 } from "lucide-react";
 import "./studyvault-toolbar.css";
 
