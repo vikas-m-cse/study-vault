@@ -6,7 +6,7 @@ import { isSupabaseConfigured, supabase } from "./lib/supabase";
 import { Sidebar } from "./components/Sidebar";
 import { Topbar } from "./components/Topbar";
 import { GlobalSearch } from "./components/GlobalSearch";
-import Dashboard from "./Dashboard";
+import CommandCentre from "./CommandCentre";
 import Resources from "./Resources";
 import Notes from "./Notes";
 import { AddResourceModal } from "./components/AddResourceModal";
@@ -231,7 +231,7 @@ function App() {
         if (error) console.error("[StudyVault] Sign out failed:", error);
     }, []);
 
-    const [activePage, setActivePage] = useState("Dashboard");
+    const [activePage, setActivePage] = useState("Command Centre");
 
     const navigate = useCallback((page: string) => {
         if (page === activePage) return;
@@ -528,12 +528,14 @@ function App() {
                 )}
 
                 <section className="page-content">
-                    {activePage === "Dashboard" ? (
-                        <Dashboard
+                    {activePage === "Command Centre" || activePage === "Dashboard" ? (
+                        <CommandCentre
                             resources={resources}
                             subjects={subjects}
                             onAddResource={handleAddResource}
-                            onOpenReview={() => { setReviewNoteId(null); navigate("Review"); }}
+                            onOpenReview={(noteId) => { setReviewNoteId(noteId ?? null); navigate("Review"); }}
+                            onOpenTimetable={() => navigate("Timetable")}
+                            onOpenFocus={() => navigate("Focus Cockpit")}
                         />
                     ) : activePage === "Subjects" ? (
                         <Subjects

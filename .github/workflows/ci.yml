@@ -6,6 +6,7 @@ on:
       - main
       - design/studyvault-premium-visuals
       - feature/focus-cockpit-timer
+      - feature/studyvault-adaptive-learning-os
   pull_request:
     branches:
       - main

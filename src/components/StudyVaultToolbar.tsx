@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
-    BookOpen, CalendarDays, FilePlus2, Grip, Search, Timer, X, ChevronRight, StickyNote,
+    BookOpen, CalendarDays, FilePlus2, Grip, Search, Timer, X, ChevronRight, StickyNote, LayoutDashboard,
 } from "lucide-react";
 import "./studyvault-toolbar.css";
 
@@ -15,6 +15,7 @@ type Position = { x: number; y: number };
 
 const STORAGE_KEY = "studyvault-floating-toolbar-position-v1";
 const shortcuts = [
+    { label: "Open command centre", icon: LayoutDashboard, page: "Command Centre", detail: "See your next best action" },
     { label: "Search anything", icon: Search, action: "search", detail: "Find notes, resources and subjects" },
     { label: "Add a resource", icon: FilePlus2, action: "add", detail: "Save a file or Drive link" },
     { label: "Open notes", icon: StickyNote, page: "Notes", detail: "Return to your writing" },
