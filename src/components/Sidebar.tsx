@@ -20,7 +20,7 @@ type SidebarProps = {
 
 const navigationItems = [
     {
-        label: "Dashboard",
+        label: "Command Centre",
         icon: LayoutDashboard,
     },
     {
