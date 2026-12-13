@@ -4,7 +4,8 @@ import {
   Clock3, Flame, Plus, Sparkles, Target, Timer, TrendingUp, Zap,
 } from "lucide-react";
 import type { Resource } from "./types/resource";
-import type { Subject } from "./Subjects";\nimport "./nexus-command-centre.css";
+import type { Subject } from "./Subjects";
+import "./nexus-command-centre.css";
 import { getMastery, learningPriority, masteryPercent } from "./services/learningCore";
 
 type Props = {
