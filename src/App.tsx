@@ -533,7 +533,7 @@ function App() {
                             resources={resources}
                             subjects={subjects}
                             onAddResource={handleAddResource}
-                            onOpenReview={() => { setReviewNoteId(null); navigate("Review"); }}
+                            onOpenReview={(noteId) => { setReviewNoteId(noteId ?? null); navigate("Review"); }}
                             onOpenTimetable={() => navigate("Timetable")}
                             onOpenFocus={() => navigate("Focus Cockpit")}
                         />
