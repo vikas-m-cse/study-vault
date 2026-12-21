@@ -51,7 +51,7 @@ describe("knowledge workspace",()=>{
         try{
             render(<Knowledge {...props}/>);
             fireEvent.click(await screen.findByRole("button",{name:"History recovery (1)"}));
-            fireEvent.click(screen.getByRole("button",{name:"Confirm recovery"}));
+            fireEvent.click(await screen.findByRole("button",{name:"Confirm recovery"}));
             const stable=buildReviewConcepts(a)[0].id;
             expect(readReviewSchedules()[stable]).toBeUndefined();
             confirm.mockReturnValue(true);
