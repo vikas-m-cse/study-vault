@@ -19,7 +19,7 @@ import { getAllNotes } from "./services/noteStorage";
 import type { Note } from "./types/note";
 import type { Resource } from "./types/resource";
 import type { Subject } from "./Subjects";
-import { masteryPercent, recordLearningEvent, getMastery, getAdaptiveAction, learningPriority, retentionEstimate, calibrationGap, averageEvidence, type QuestionType } from "./services/learningCore";
+import { masteryPercent, recordLearningEvent, getMastery, getAdaptiveAction, learningPriority, observedCalibrationGap, averageEvidence, type QuestionType } from "./services/learningCore";
 import { buildReviewConcepts, compareDueDates, getReviewRatingPlan, isReviewDue, remainingReviewSlots, type ReviewRating as Rating, type ReviewSchedule as ReviewState } from "./services/reviewSession";
 
 type ReviewProps = {
@@ -48,6 +48,7 @@ export default function Review({ subjects, focusNoteId, plannedConceptIds, onBac
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [recall, setRecall] = useState("");
   const [revealed, setRevealed] = useState(false);
+  const [confidenceBefore,setConfidenceBefore]=useState<number|null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [questionMode, setQuestionMode] = useState<"recall" | "questions">("recall");
   const [reviewMode, setReviewMode] = useState<"custom" | "due" | "smart">(focusNoteId ? "custom" : "due");
@@ -194,12 +195,14 @@ export default function Review({ subjects, focusNoteId, plannedConceptIds, onBac
       questionType,
       outcome,
       confidence,
+      source: "review",
+      ...(confidenceBefore!==null?{confidenceBefore}:{}),
       at: timestamp,
       nextReviewAt: schedule.nextReviewAt,
       reviewLevel: schedule.level,
     });
     setRecall("");
-    setRevealed(false);
+    setRevealed(false); setConfidenceBefore(null);
     setSessionReviewedIds((previousIds) => [...previousIds, selected.id]);
     setSelectedId(null);
   };
@@ -218,14 +221,13 @@ export default function Review({ subjects, focusNoteId, plannedConceptIds, onBac
     setSessionReviewedIds([]);
     setSelectedId(null);
     setRecall("");
-    setRevealed(false);
+    setRevealed(false); setConfidenceBefore(null);
   };
   const reviewedConcepts = concepts.filter((concept) => reviewState[concept.id]?.lastReviewedAt).length;
   const mastery = getMastery();
   const learnedConcepts = concepts.filter((concept) => masteryPercent(mastery[concept.id]) >= 70).length;
   const nextAction = selected ? getAdaptiveAction(mastery[selected.id]) : null;
-  const selectedRetention = selected ? retentionEstimate(mastery[selected.id], now) : 0;
-  const selectedCalibrationGap = selected ? calibrationGap(mastery[selected.id]) : 0;
+  const selectedCalibrationGap = selected ? observedCalibrationGap(mastery[selected.id]) : null;
   const selectedEvidence = selected ? averageEvidence(mastery[selected.id]) : 0;
 
   return (
@@ -242,7 +244,7 @@ export default function Review({ subjects, focusNoteId, plannedConceptIds, onBac
             <button
               type="button"
               className={questionMode === "recall" ? "active" : ""}
-              onClick={() => { setQuestionMode("recall"); setRecall(""); setRevealed(false); }}
+              onClick={() => { setQuestionMode("recall"); setRecall(""); setRevealed(false); setConfidenceBefore(null); }}
               role="tab"
               aria-selected={questionMode === "recall"}
             >
@@ -251,7 +253,7 @@ export default function Review({ subjects, focusNoteId, plannedConceptIds, onBac
             <button
               type="button"
               className={questionMode === "questions" ? "active" : ""}
-              onClick={() => { setQuestionMode("questions"); setRecall(""); setRevealed(false); }}
+              onClick={() => { setQuestionMode("questions"); setRecall(""); setRevealed(false); setConfidenceBefore(null); }}
               role="tab"
               aria-selected={questionMode === "questions"}
             >
@@ -279,23 +281,23 @@ export default function Review({ subjects, focusNoteId, plannedConceptIds, onBac
         </div>
         {plannedConceptIds ? <button type="button" className="review-v2-reveal" onClick={onBackToPlanner}>Back to study planner <ChevronRight size={16}/></button> : <div className="review-selection-controls">
           <label><span>Review mode</span>
-            <select value={reviewMode} onChange={(event) => { setRevisionActive(false); setReviewMode(event.target.value as "custom" | "due" | "smart"); setConceptFilter("all"); setSelectedId(null); setRecall(""); setRevealed(false); setSessionReviewedIds([]); }}>
+            <select value={reviewMode} onChange={(event) => { setRevisionActive(false); setReviewMode(event.target.value as "custom" | "due" | "smart"); setConceptFilter("all"); setSelectedId(null); setRecall(""); setRevealed(false); setConfidenceBefore(null); setSessionReviewedIds([]); }}>
               <option value="custom">My topics</option><option value="due">Due for review</option><option value="smart">Smart review</option>
             </select>
           </label>
           <label><span>Subject</span>
-            <select value={subjectFilter} onChange={(event) => { setRevisionActive(false); setSubjectFilter(event.target.value); setSelectedId(null); setRecall(""); setRevealed(false); setSessionReviewedIds([]); }}>
+            <select value={subjectFilter} onChange={(event) => { setRevisionActive(false); setSubjectFilter(event.target.value); setSelectedId(null); setRecall(""); setRevealed(false); setConfidenceBefore(null); setSessionReviewedIds([]); }}>
               <option value="all">All subjects</option>
               {subjects.map((subject) => <option key={subject.id} value={String(subject.id)}>{subject.name}</option>)}
             </select>
           </label>
           <label><span>Concepts</span>
-            <select value={conceptFilter} onChange={(event) => { setRevisionActive(false); setConceptFilter(event.target.value as "weak" | "all" | "new"); setSelectedId(null); setRecall(""); setRevealed(false); setSessionReviewedIds([]); }}>
+            <select value={conceptFilter} onChange={(event) => { setRevisionActive(false); setConceptFilter(event.target.value as "weak" | "all" | "new"); setSelectedId(null); setRecall(""); setRevealed(false); setConfidenceBefore(null); setSessionReviewedIds([]); }}>
               <option value="weak">Weak / missed</option><option value="all">All concepts</option><option value="new">Not reviewed yet</option>
             </select>
           </label>
           <label><span>Session size</span>
-            <select value={sessionSize} onChange={(event) => { setRevisionActive(false); setSessionSize(event.target.value); setSelectedId(null); setRecall(""); setRevealed(false); setSessionReviewedIds([]); }}>
+            <select value={sessionSize} onChange={(event) => { setRevisionActive(false); setSessionSize(event.target.value); setSelectedId(null); setRecall(""); setRevealed(false); setConfidenceBefore(null); setSessionReviewedIds([]); }}>
               <option value="5">5 concepts</option><option value="10">10 concepts</option><option value="20">20 concepts</option><option value="all">All matching</option>
             </select>
           </label>
@@ -318,7 +320,7 @@ export default function Review({ subjects, focusNoteId, plannedConceptIds, onBac
           </div>
           <button type="button" className="review-revision-start" onClick={() => {
             setRevisionActive(true); setReviewMode("custom"); setSubjectFilter("all"); setConceptFilter("all"); setSessionSize("all");
-            setSessionReviewedIds([]); setSelectedId(null); setRecall(""); setRevealed(false);
+            setSessionReviewedIds([]); setSelectedId(null); setRecall(""); setRevealed(false); setConfidenceBefore(null);
           }}>Start revision <ChevronRight size={15} /></button>
         </section>
       )}
@@ -358,8 +360,7 @@ export default function Review({ subjects, focusNoteId, plannedConceptIds, onBac
                   {selected.tags.slice(0, 4).map((tag) => <span key={tag}>#{tag}</span>)}
                   {currentState && <span>Streak {currentState.streak}</span>}
                   {mastery[selected.id] && <span>Practice score {masteryPercent(mastery[selected.id])}%</span>}
-                  {mastery[selected.id] && <span>Estimated retention {Math.round(selectedRetention * 100)}%</span>}
-                  {mastery[selected.id] && selectedCalibrationGap >= 15 && <span>Rating-based gap {selectedCalibrationGap}%</span>}
+                  {selectedCalibrationGap!==null && Math.abs(selectedCalibrationGap)>=15 && <span>Pre-feedback confidence gap {selectedCalibrationGap>0?"+":""}{selectedCalibrationGap} pp</span>}
                   {mastery[selected.id] && selectedEvidence > 0 && <span>Evidence {selectedEvidence}%</span>}
                 </div>
 
@@ -388,13 +389,14 @@ export default function Review({ subjects, focusNoteId, plannedConceptIds, onBac
                 <textarea
                   className="review-v2-recall"
                   value={recall}
-                  onChange={(event) => { setSelectedId(selected.id); setRecall(event.target.value); }}
+                  onChange={(event) => { setSelectedId(selected.id); setRecall(event.target.value); setConfidenceBefore(null); }}
                   placeholder="Write what you can explain from memory…"
                   aria-label="Active recall answer"
                   disabled={revealed}
                 />
 
 
+                {!revealed&&<label className="analytics-confidence"><span>Expected answer quality before feedback (optional)</span><select aria-label="Pre-feedback review confidence" value={confidenceBefore??""} onChange={e=>{setSelectedId(selected.id);setConfidenceBefore(e.target.value===""?null:Number(e.target.value));}}><option value="">Skip confidence</option>{[0,25,50,75,100].map(n=><option key={n} value={n}>{n}%</option>)}</select><small>Estimate how much of the key answer you recalled. This does not change the schedule.</small></label>}
                 <div className="review-v2-controls">
                   <button
                     type="button"

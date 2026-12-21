@@ -34,6 +34,10 @@ export type ConceptMastery = {
   evidenceCount?: number;
   lastOutcome?: LearningEvent["outcome"];
   lastQuestionType?: QuestionType;
+  /** Genuine optional pre-feedback confidence, paired with the later rating. */
+  preFeedbackCount?: number;
+  preFeedbackConfidenceSum?: number;
+  preFeedbackOutcomeSum?: number;
 };
 
 export type LearningEvent = {
@@ -43,13 +47,16 @@ export type LearningEvent = {
   confidence: number;
   at: number;
   evidenceScore?: number;
+  source?: "review" | "study-tool";
+  /** Entered before feedback, never inferred from the chosen rating. */
+  confidenceBefore?: number;
   /** Optional schedule details supplied by a spaced-review outcome. */
   nextReviewAt?: number;
   reviewLevel?: number;
 };
 
 const STORAGE_KEY = "studyvault-learning-core-v1";
-const EVENT_KEY = "studyvault-learning-events-v1";
+export const EVENT_KEY = "studyvault-learning-events-v1";
 
 function read<T>(key: string, fallback: T): T {
   try {
@@ -105,6 +112,11 @@ export function recordLearningEvent(event: LearningEvent): ConceptMastery {
   if (typeof event.evidenceScore === "number") {
     next.evidenceSum = (next.evidenceSum ?? 0) + event.evidenceScore;
     next.evidenceCount = (next.evidenceCount ?? 0) + 1;
+  }
+  if (event.source === "review" && typeof event.confidenceBefore === "number" && Number.isFinite(event.confidenceBefore) && event.confidenceBefore >= 0 && event.confidenceBefore <= 100) {
+    next.preFeedbackCount = (next.preFeedbackCount ?? 0) + 1;
+    next.preFeedbackConfidenceSum = (next.preFeedbackConfidenceSum ?? 0) + event.confidenceBefore;
+    next.preFeedbackOutcomeSum = (next.preFeedbackOutcomeSum ?? 0) + (event.outcome === "correct" ? 100 : event.outcome === "partial" ? 50 : 0);
   }
   next.lastOutcome = event.outcome;
   next.lastQuestionType = event.questionType;
@@ -189,11 +201,17 @@ export function calibrationGap(value?: ConceptMastery): number {
   return Math.round(Math.abs(confidence - performance) * 100);
 }
 
+/** Only actual pre-feedback judgments; missing legacy values stay unmeasured. */
+export function observedCalibrationGap(value?: ConceptMastery, minimum=3):number|null {
+  const count=value?.preFeedbackCount??0;
+  if(count<minimum||!Number.isFinite(value?.preFeedbackConfidenceSum)||!Number.isFinite(value?.preFeedbackOutcomeSum))return null;
+  return Math.round(((value!.preFeedbackConfidenceSum??0)-(value!.preFeedbackOutcomeSum??0))/count);
+}
 export function learningPriority(value?: ConceptMastery, now = Date.now()): number {
   if (!value || value.attempts === 0) return 100;
   const retention = retentionEstimate(value, now);
   const uncertainty = 1 - masteryPercent(value) / 100;
-  const calibration = calibrationGap(value) / 100;
+  const calibration = Math.abs(observedCalibrationGap(value)??0) / 100;
   const overdueDays = value.nextReviewAt && value.nextReviewAt < now
     ? Math.min(1, (now - value.nextReviewAt) / (7 * 24 * 60 * 60 * 1000))
     : 0;
@@ -290,7 +308,7 @@ export function adaptiveNeed(value?: ConceptMastery): "new" | "recall" | "unders
   if (!value || value.attempts === 0) return "new";
 
   const retention = retentionEstimate(value);
-  const calibration = Math.abs(confidencePerformanceGap(value));
+  const calibration = Math.abs(observedCalibrationGap(value)??0);
   const score = (dimension: MasteryDimension) => value.dimensionScores[dimension] ?? 0;
 
   if (retention < 0.45) return "retention";
@@ -325,7 +343,7 @@ export function getAdaptiveAction(value?: ConceptMastery): NextLearningAction {
         dimension: "understanding",
         questionType: "why",
         label: "Check your confidence",
-        reason: "Confidence and demonstrated performance are misaligned. Use an explanation task to recalibrate.",
+        reason: "Your recorded pre-feedback confidence and later self-ratings differ. Compare your recall with the reference to recalibrate.",
       };
     case "recall":
       return {

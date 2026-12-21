@@ -430,6 +430,7 @@ export default function StudyToolsModal({ note, onClose }: StudyToolsModalProps)
     setFlashcardRatings(prev => ({ ...prev, [flashcardIndex]: outcome }));
 
     recordLearningEvent({
+                            source: "study-tool",
       conceptId: flashcardId,
       questionType: "recall",
       outcome: outcome === "known" ? "correct" : "incorrect",
@@ -601,6 +602,7 @@ export default function StudyToolsModal({ note, onClose }: StudyToolsModalProps)
                               : "recall";
                           const outcome = missionScore >= 70 ? "correct" : missionScore >= 40 ? "partial" : "incorrect";
                           recordLearningEvent({
+                            source: "study-tool",
                             conceptId: missionId,
                             questionType,
                             outcome,

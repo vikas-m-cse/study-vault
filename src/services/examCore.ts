@@ -10,7 +10,7 @@ export type Topic={id:string;subjectId:number;chapter:string;title:string;status
 type QuestionBase={id:string;revision:number;topicId:string;subjectId:number;prompt:string;explanation:string;sourceKind:SourceKind;sourceLabel:string;year:number|null;documentSource?:PdfSourceRef};
 export type ExamQuestion=QuestionBase&({kind:"mcq";choices:string[];correctIndex:number;marks:number;penalty:number}|{kind:"written";expectedAnswer:string});
 export type ExamItem=ExamQuestion&{topicTitle:string;chapter:string};
-export type Response={answer:number|string|null;checked:boolean;rating?:Rating};
+export type Response={answer:number|string|null;checked:boolean;rating?:Rating;confidenceBefore?:number};
 export type ExamSession={id:string;mode:ExamMode;title:string;startedAt:number;deadlineAt:number|null;items:ExamItem[];responses:Record<string,Response>;flags:string[];index:number};
 export type ExamAttempt=ExamSession&{submittedAt:number;submitReason:"manual"|"timeout"};
 export type ExamState={schema:1;revision:number;topics:Topic[];questions:ExamQuestion[];active:ExamSession|null;attempts:ExamAttempt[]};
@@ -54,6 +54,7 @@ function assertItem(v:unknown):asserts v is ExamItem{
 }
 function assertResponse(v:unknown,item:ExamItem,mode:ExamMode,submitted:boolean):asserts v is Response{
     if(!obj(v)||typeof v.checked!=="boolean"||!(v.answer===null||(item.kind==="mcq"?integer(v.answer,0,item.choices.length-1):string(v.answer,1,MAX_ANSWER_LENGTH))))throw new Error("Invalid recorded response.");
+    if(v.confidenceBefore!==undefined&&(item.kind!=="mcq"||v.answer===null||!integer(v.confidenceBefore,0,100)))throw new Error("Invalid pre-feedback confidence.");
     if(mode==="mock"&&v.checked)throw new Error("Mock responses cannot reveal feedback before submission.");
     if(v.rating!==undefined&&(!validRating(v.rating)||item.kind!=="written"||v.answer===null||(!submitted&&!v.checked)))throw new Error("Invalid written self-assessment.");
 }
@@ -226,7 +227,15 @@ export function answerQuestion(state:ExamState,id:string,key:string,answer:numbe
     const session=requireActive(state,id,now);const item=itemByKey(session,key);const existing=responseFor(session,item);
     if(existing.checked)throw new Error("This response is locked after feedback. Retry it in a new session.");
     const value=typeof answer==="string"&&!answer.trim()?null:answer;
-    return patchResponse(state,session,key,{answer:value,checked:false});
+    return patchResponse(state,session,key,{answer:value,checked:false,...(value===existing.answer&&existing.confidenceBefore!==undefined?{confidenceBefore:existing.confidenceBefore}:{})});
+}
+/** Capture an optional MCQ judgment before revealing or submitting; changing the answer clears it. */
+export function setResponseConfidence(state:ExamState,id:string,key:string,confidence:number|null,now:number):ExamState{
+    const session=requireActive(state,id,now),item=itemByKey(session,key),response=responseFor(session,item);
+    if(item.kind!=="mcq"||response.answer===null||response.checked||(confidence!==null&&!integer(confidence,0,100)))throw new Error("Choose an MCQ answer before recording confidence, and do so before feedback.");
+    const next={...response};
+    if(confidence===null)delete next.confidenceBefore;else next.confidenceBefore=confidence;
+    return patchResponse(state,session,key,next);
 }
 export function revealPracticeFeedback(state:ExamState,id:string,key:string,now:number):ExamState{
     const session=requireActive(state,id,now);
