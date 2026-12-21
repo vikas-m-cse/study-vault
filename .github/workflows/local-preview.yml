@@ -1,0 +1,33 @@
+name: StudyVault interactive local preview
+on:
+  push:
+    branches: [preview/studyvault-refined]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    env:
+      STUDYVAULT_SYNTHETIC_CI: '1'
+      VITE_SUPABASE_URL: https://studyvault-test.supabase.co
+      VITE_SUPABASE_ANON_KEY: synthetic-test-key
+      VITE_STUDY_ASSISTANT_ENABLED: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - run: node scripts/package-local-preview.mjs
+      - name: Verify standalone preview
+        run: |
+          npm install --prefix "$RUNNER_TEMP/preview-browser" playwright@1.58.2 --ignore-scripts --no-audit --no-fund
+          node "$RUNNER_TEMP/preview-browser/node_modules/playwright/cli.js" install chromium --with-deps
+          PLAYWRIGHT_MODULE="$RUNNER_TEMP/preview-browser/node_modules/playwright/index.mjs" node scripts/verify-local-preview.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StudyVault-refined-preview
+          path: artifacts/StudyVault-interactive-preview/
+          if-no-files-found: error

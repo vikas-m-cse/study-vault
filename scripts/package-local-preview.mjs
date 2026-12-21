@@ -1,0 +1,13 @@
+import { mkdir,readFile,writeFile,copyFile,cp } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+const artifact="artifacts/StudyVault-refined-preview";
+await mkdir(artifact,{recursive:true});
+await copyFile("scripts/preview-demo-bootstrap.js","dist/assets/studyvault-local-preview.js");
+let html=await readFile("dist/index.html","utf8");
+html=html.replace("</head>",'<script src="/assets/studyvault-local-preview.js"></script></head>');
+await writeFile("dist/index.html",html);
+const rebuild=spawnSync(process.execPath,["scripts/build-offline.mjs"],{stdio:"inherit"});if(rebuild.status!==0)process.exit(1);
+await cp("dist",artifact+"/dist",{recursive:true});
+await copyFile("scripts/preview-local-server.mjs",artifact+"/preview-server.mjs");
+await writeFile(artifact+"/Open StudyVault.cmd",'@echo off\r\ncd /d "%~dp0"\r\nwhere node >nul 2>nul || (echo Node.js 22 or later is required. & pause & exit /b 1)\r\nnode preview-server.mjs\r\npause\r\n');
+await writeFile(artifact+"/README.txt","StudyVault refined interactive preview\n\nThis version uses port 4174, a new browser origin, so it does not overwrite data in the original preview on port 4173.\n\n1. Extract the entire ZIP.\n2. Double-click Open StudyVault.cmd (Windows with Node.js 22+); the browser opens automatically. Alternatively run node preview-server.mjs from this folder and open http://127.0.0.1:4174.\n3. Keep the terminal window open. No login is required.\n\nThis is the real release candidate UI built from commit a4fe06c8452cf567c36b5d8a34f4358231ba8f0b, with an isolated synthetic demo account. Notes and settings live in browser storage. Demo cloud calls are simulated locally. Attachment bytes remain on your device; Google Drive, external AI and real auth are unavailable. The preview is not a production deployment and never sends requests to your Supabase project.\n");
