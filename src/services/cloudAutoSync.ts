@@ -97,6 +97,31 @@ function markConflict(item: PendingSync, reason: unknown): void {
     writeQueue(readQueue().map(queued => sameRecord(item, queued) ? { ...queued, conflict: { remote: reason.remote } } : queued));
 }
 
+/** Destructive incoming operations must fail closed if the durable queue is corrupt. */
+export function getPendingCloudChanges(): PendingSync[] {
+    const raw = workspaceStorage.getItem(RETRY_QUEUE_KEY);
+    if (raw === null) return [];
+    const parsed: unknown = JSON.parse(raw);
+    const queue = readQueue();
+    if (!Array.isArray(parsed) || parsed.length !== queue.length ||
+        queue.some(item => item.userId !== getWorkspaceAccountId() ||
+            !["subjects","resources","notes","folders","timetable","timetable_completions"].includes(item.collection) ||
+            !item.recordId || !item.operationId || (item.conflict !== undefined &&
+                (!item.conflict || typeof item.conflict !== "object" || !("remote" in item.conflict))))) {
+        throw new Error("The sync queue could not be verified. Export your workspace before attempting recovery.");
+    }
+    return queue;
+}
+
+/** Only after the reviewed cloud copy is durably stored locally. */
+export function finishCloudAdoption(item: PendingSync): void {
+    const current = getPendingCloudChanges().find(queued => sameRecord(item, queued));
+    if (!current || current.operationId !== item.operationId || !current.conflict) {
+        throw new Error("The queued intent changed; it was preserved.");
+    }
+    removeIfCurrent(item);
+}
+
 export function getCloudConflicts(): PendingSync[] {
     return readQueue().filter(item => item.userId === getWorkspaceAccountId() && item.conflict);
 }

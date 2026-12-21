@@ -58,18 +58,38 @@ export async function pullWorkspaceCollection<T = unknown>(
     const user = await requireAuthenticatedUser();
     if (!supabase) throw new CloudSyncError("Supabase is not configured.");
 
-    const { data, error } = await supabase
-        .from("workspace_records")
-        .select("collection, record_id, data, updated_at, deleted_at, revision, last_operation_id")
-        .eq("user_id", user.id)
-        .eq("collection", collection)
-        .order("updated_at", { ascending: true });
-
-    if (error) {
-        throw new CloudSyncError(`Could not download ${collection} from the cloud.`, { cause: error });
+    // Keyset pagination avoids truncation at the API row cap and unstable offset ordering.
+    const rows: WorkspaceRecord<T>[] = [];
+    let cursor: string | undefined;
+    while (true) {
+        let query = supabase.from("workspace_records")
+            .select("collection, record_id, data, updated_at, deleted_at, revision, last_operation_id")
+            .eq("user_id", user.id).eq("collection", collection)
+            .order("record_id", { ascending: true }).limit(200);
+        if (cursor !== undefined) query = query.gt("record_id", cursor);
+        const { data, error } = await query;
+        if (error) throw new CloudSyncError(`Could not download ${collection} from the cloud.`, { cause: error });
+        const page = (data ?? []) as WorkspaceRecord<T>[];
+        if (page.length === 0) break;
+        const next = page[page.length - 1].record_id;
+        if (next === cursor) throw new CloudSyncError("Cloud pagination did not advance.");
+        rows.push(...page);
+        cursor = next;
     }
+    await requireAuthenticatedUser();
+    return rows;
+}
 
-    return (data ?? []) as WorkspaceRecord<T>[];
+/** Fetch the exact current row before applying a reviewed change. */
+export async function pullWorkspaceRecord(collection: WorkspaceCollection, id: string): Promise<WorkspaceRecord | null> {
+    const user = await requireAuthenticatedUser();
+    if (!supabase) throw new CloudSyncError("Supabase is not configured.");
+    const { data, error } = await supabase.from("workspace_records")
+        .select("collection, record_id, data, updated_at, deleted_at, revision, last_operation_id")
+        .eq("user_id", user.id).eq("collection", collection).eq("record_id", id).maybeSingle();
+    if (error) throw new CloudSyncError("Could not verify the latest cloud version.", { cause: error });
+    await requireAuthenticatedUser();
+    return data as WorkspaceRecord | null;
 }
 
 /** Atomic compare-and-set; never fall back to an unversioned upsert. */

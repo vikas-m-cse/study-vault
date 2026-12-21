@@ -102,3 +102,5 @@ StudyVault now includes a source-grounded **Study Tools** workspace inside Notes
 The transformation layer is intentionally source-grounded and local-first. It is designed as the first surface over the larger Learning Core: concepts → practice → feedback → mastery → adaptive review. Generated material is a study aid, not a claim that an automatic transformation is always correct.
 
 - [Revision-aware synchronization proposal](docs/revision-aware-sync.md) — rollout gates, conflict handling, and remaining work.
+
+- [Reviewed incoming synchronization](docs/reviewed-incoming-sync.md) — local recovery copies and exclusive review mode.

@@ -1,3 +1,4 @@
+import { markLocalDraft, finishLocalDraft } from "./services/localDraftGuard";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
     Archive,
@@ -234,6 +235,7 @@ export default function Notes({ resources, subjects, openNoteId, openFolderId, i
     }, [visibleRecords]);
 
     const persistDraft = useCallback((note: Note) => {
+        const token = markLocalDraft(`note:${note.id}`);
         const nextVersion = (saveVersions.current[note.id] ?? 0) + 1;
         saveVersions.current[note.id] = nextVersion;
         setSaveStates((current) => ({ ...current, [note.id]: "saving" }));
@@ -250,7 +252,9 @@ export default function Notes({ resources, subjects, openNoteId, openFolderId, i
         saveTimers.current[note.id] = window.setTimeout(async () => {
             try {
                 await updateNote(note);
-                try { await syncNote(note); } catch (syncError) { console.error("[StudyVault] Note saved locally; cloud sync failed:", syncError); }
+                const cloudSave = syncNote(note);
+                finishLocalDraft(`note:${note.id}`, token);
+                try { await cloudSave; } catch (syncError) { console.error("[StudyVault] Note saved locally; cloud sync failed:", syncError); }
                 if (saveVersions.current[note.id] !== nextVersion) return;
                 if (!mountedRef.current) return;
                 setNotes((current) => current.map((item) => item.id === note.id ? note : item));

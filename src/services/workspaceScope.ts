@@ -5,6 +5,7 @@
 let accountId: string | null = null;
 const IS_TEST = import.meta.env.MODE === "test";
 export const LEGACY_DECISION_KEY = "studyvault-legacy-workspace-decision-v1";
+export const SUBJECTS_INITIALIZED_KEY = "studyvault-subjects-initialized-v1";
 export const REVISION_KEY = "studyvault-cloud-revisions-v1";
 export const RETRY_QUEUE_KEY = "studyvault-cloud-sync-retry-v1";
 

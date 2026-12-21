@@ -3,7 +3,12 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import type { Session } from "@supabase/supabase-js";
 import AuthScreen from "./components/AuthScreen";
 import WorkspaceGate from "./components/WorkspaceGate";
-import { bindWorkspaceAccount, getWorkspaceAccountId } from "./services/workspaceScope";
+import WorkspaceLockGate from "./components/WorkspaceLockGate";
+import IncomingSyncCenter from "./components/IncomingSyncCenter";
+import { markLocalDraft, finishLocalDraft } from "./services/localDraftGuard";
+import { hasWorkspaceLease } from "./services/workspaceLease";
+import { isSyncReviewRequested, openSyncReview } from "./services/syncReviewMode";
+import { bindWorkspaceAccount, getWorkspaceAccountId, SUBJECTS_INITIALIZED_KEY, workspaceStorage } from "./services/workspaceScope";
 import { isSupabaseConfigured, supabase } from "./lib/supabase";
 import { Sidebar } from "./components/Sidebar";
 import { Topbar } from "./components/Topbar";
@@ -131,14 +136,25 @@ function App() {
     if (!isSupabaseConfigured || !session) return <AuthScreen />;
 
     return (
+        <WorkspaceLockGate accountId={session.user.id} onSignOut={async () => {
+            if (!supabase) return;
+            const { error } = await supabase.auth.signOut();
+            if (error) throw error;
+            window.location.reload();
+        }}>
         <WorkspaceGate accountLabel={session.user.email ?? "Your account"} onSignOut={async () => {
             if (!supabase) return;
             const { error } = await supabase.auth.signOut();
             if (error) throw error;
         }}>
-            <WorkspaceApp session={session} />
+            <WorkspaceEntry session={session} />
         </WorkspaceGate>
+        </WorkspaceLockGate>
     );
+}
+
+function WorkspaceEntry({ session }: { session: Session }) {
+    return isSyncReviewRequested(session.user.id) ? <IncomingSyncCenter /> : <WorkspaceApp session={session} />;
 }
 
 function WorkspaceApp({ session }: { session: Session }) {
@@ -148,6 +164,7 @@ function WorkspaceApp({ session }: { session: Session }) {
     const [isConflictCenterOpen, setIsConflictCenterOpen] = useState(false);
     const [shouldPersistSubjects, setShouldPersistSubjects] = useState(false);
     const previousSubjectsRef = useRef<Subject[]>([]);
+    const subjectDraftToken = useRef<string | null>(null);
 
     // Retry durable cloud writes whenever the app starts, reconnects, or returns to the foreground.
     useEffect(() => {
@@ -334,7 +351,7 @@ function WorkspaceApp({ session }: { session: Session }) {
                 // A fresh device must remain empty so cloud restore can populate it.
                 previousSubjectsRef.current = savedSubjects;
                 setShouldPersistSubjects(false); // Opening an existing workspace is not a new edit.
-                setSubjects(savedSubjects.length > 0 ? savedSubjects : DEFAULT_SUBJECTS);
+                setSubjects(savedSubjects.length > 0 || workspaceStorage.getItem(SUBJECTS_INITIALIZED_KEY) === "true" ? savedSubjects : DEFAULT_SUBJECTS);
                 setResources(savedResources);
             } catch (err) {
                 if (cancelled) return;
@@ -359,11 +376,15 @@ function WorkspaceApp({ session }: { session: Session }) {
         if (subjects === null || !shouldPersistSubjects) return;
         if (!isStorageAvailable()) return;
 
+        const token = subjectDraftToken.current;
         saveSubjects(subjects).then(async () => {
+            workspaceStorage.setItem(SUBJECTS_INITIALIZED_KEY, "true");
             const previous = previousSubjectsRef.current;
             previousSubjectsRef.current = subjects;
             try {
-                await syncSubjectChanges(subjects, previous);
+                const syncing = syncSubjectChanges(subjects, previous);
+                if (token) finishLocalDraft("subjects", token);
+                await syncing;
             } catch (err) {
                 console.error("[StudyVault] Cloud subject sync failed; local data is safe:", err);
                 setMigrationMessage("Saved on this device. Cloud subject sync will need a retry.");
@@ -488,6 +509,7 @@ function WorkspaceApp({ session }: { session: Session }) {
 
     const handleSetSubjects: React.Dispatch<React.SetStateAction<Subject[]>> = useCallback(
         (action) => {
+            subjectDraftToken.current = markLocalDraft("subjects");
             setShouldPersistSubjects(true);
             setSubjects((prev) => {
                 const current = prev ?? DEFAULT_SUBJECTS;
@@ -545,6 +567,10 @@ function WorkspaceApp({ session }: { session: Session }) {
                     <button type="button" onClick={handleMergeLocalToCloud} disabled={migrationBusy}>{migrationBusy ? "Working…" : "Back up missing local data to cloud"}</button>
                     <button type="button" onClick={handleMergeCloudWorkspace} disabled={migrationBusy}>{migrationBusy ? "Working…" : "Merge missing workspace data from cloud"}</button>
                     <button type="button" onClick={handleCloudRestore} disabled={migrationBusy}>{migrationBusy ? "Working…" : "Restore cloud data"}</button>
+                    {activePage === "Dashboard" && <button type="button" disabled={!hasWorkspaceLease() || migrationBusy} title={hasWorkspaceLease() ? "Review changes from other devices" : "Requires browser workspace locking"} onClick={() => {
+                        if (!window.confirm("Save any open study edits before opening cloud review. StudyVault will reload into a dedicated synchronization screen.")) return;
+                        try { openSyncReview(); } catch (error) { setMigrationMessage(error instanceof Error ? error.message : "Could not open cloud review."); }
+                    }}>Cloud sync inbox</button>}
                     <button type="button" onClick={handleSignOut}>Sign out</button>
                 </div>
                 {migrationMessage && <div className="storage-error-banner" role="status">{migrationMessage}</div>}

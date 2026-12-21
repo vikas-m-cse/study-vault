@@ -35,7 +35,7 @@ export default function CloudConflictCenter({ onClose }: { onClose: () => void }
         <div className="sv-backup-overlay" onClick={onClose}>
             <section className="sv-backup-dialog" role="dialog" aria-modal="true" aria-labelledby="sync-conflict-title" onClick={event => event.stopPropagation()}>
                 <h2 id="sync-conflict-title">Sync conflicts</h2>
-                <p>Local changes are protected. Review a cloud version before choosing to replace it. Leaving a conflict unresolved does not overwrite either copy.</p>
+                <p>Local changes are protected. Review a cloud version before choosing to replace it. Leaving a conflict unresolved does not overwrite either copy. To use the cloud version instead, close this panel and open the Cloud sync inbox from Dashboard.</p>
                 <button type="button" onClick={onClose}>Close</button>{" "}
                 <button type="button" onClick={refresh} disabled={busy}>Refresh</button>
                 {message && <p role="status">{message}</p>}
