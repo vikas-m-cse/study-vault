@@ -267,7 +267,7 @@ describe("Notes and application regression", () => {
         expect(await screen.findByRole("dialog", { name: "Search your knowledge" })).toBeTruthy();
         await user.type(screen.getByRole("combobox", { name: "Search your knowledge" }), "Operating Systems");
         await user.click(await screen.findByRole("option", { name: /Operating Systems.*Subject/ }));
-        expect(await screen.findByRole("heading", { name: /^Subjects$/i, level: 1 })).toBeTruthy();
+        expect(await screen.findByRole("heading", { name: /^Operating Systems$/i, level: 1 })).toBeTruthy();
     });
 
     it("opens the planner from Dashboard, starts its selected recall session and returns", async () => {
