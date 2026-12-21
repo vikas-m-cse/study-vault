@@ -21,18 +21,19 @@ function makeBackup(overrides: Record<string, unknown> = {}) {
     version: 1,
     exportedAt: "2026-10-28T00:00:00.000Z",
     stores: {
-      subjects: [{ id: "subject-1", name: "Data Structures" }],
-      resources: [{ id: "resource-1", title: "Stacks" }],
+      subjects: [{ id: 1, name: "Data Structures", description:"", color:"blue" }],
+      resources: [{ id: "file-1", title: "Stacks", description:"", type:"Document", subjectId:1, createdAt:"2026-10-28T00:00:00.000Z" }],
       files: [{
         id: "file-1",
         name: "sample.txt",
+        mimeType:"text/plain",
         blob: {
           __studyVaultBlob: true,
           type: "text/plain",
           dataUrl: "data:text/plain;base64,aGVsbG8=",
         },
       }],
-      notes: [{ id: "note-1", title: "Revision notes", content: "LIFO" }],
+      notes: [{ id: "note-1", title: "Revision notes", content: {type:"doc",content:[{type:"paragraph",content:[{type:"text",text:"LIFO"}]}]}, plainText:"LIFO" }],
       folders: [{ id: "folder-1", name: "IAT" }],
     },
     localState: { "studyvault-theme": "light" },
@@ -86,9 +87,9 @@ describe("StudyVault backup restore", () => {
 
     await restoreStudyVaultBackup(fileWithText(JSON.stringify(makeBackup())));
 
-    expect(await readRecords(STORE_SUBJECTS)).toEqual([{ id: "subject-1", name: "Data Structures" }]);
-    expect(await readRecords(STORE_RESOURCES)).toEqual([{ id: "resource-1", title: "Stacks" }]);
-    expect(await readRecords(STORE_NOTES)).toEqual([{ id: "note-1", title: "Revision notes", content: "LIFO" }]);
+    expect(await readRecords(STORE_SUBJECTS)).toEqual([{ id: 1, name: "Data Structures", description:"", color:"blue" }]);
+    expect(await readRecords(STORE_RESOURCES)).toEqual([{ id: "file-1", title: "Stacks", description:"", type:"Document", subjectId:1, createdAt:"2026-10-28T00:00:00.000Z", hasFile:true }]);
+    expect(await readRecords(STORE_NOTES)).toEqual([{ id: "note-1", title: "Revision notes", content: {type:"doc",content:[{type:"paragraph",content:[{type:"text",text:"LIFO"}]}]}, plainText:"LIFO" }]);
     expect(await readRecords(STORE_FOLDERS)).toEqual([{ id: "folder-1", name: "IAT" }]);
     const files = await readRecords(STORE_FILES);
     expect(files).toHaveLength(1);

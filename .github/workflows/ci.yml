@@ -66,9 +66,15 @@ jobs:
         run: deno check supabase/functions/study-assistant/index.ts
 
   workspace-browser:
-    name: Workspace browser smoke (Chromium)
+    name: Workspace browser (${{ matrix.browser }})
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
     env:
+      PLAYWRIGHT_BROWSER: ${{ matrix.browser }}
+      STUDYVAULT_SYNTHETIC_CI: '1'
       VITE_SUPABASE_URL: https://studyvault-test.supabase.co
       VITE_SUPABASE_ANON_KEY: synthetic-test-key
     steps:
@@ -82,13 +88,13 @@ jobs:
       - name: Install isolated browser tooling
         run: |
           npm install --prefix "$RUNNER_TEMP/studyvault-browser" --no-audit --no-fund --ignore-scripts playwright@1.58.2
-          node "$RUNNER_TEMP/studyvault-browser/node_modules/playwright/cli.js" install chromium --with-deps
+          node "$RUNNER_TEMP/studyvault-browser/node_modules/playwright/cli.js" install "$PLAYWRIGHT_BROWSER" --with-deps
       - name: Desktop and narrow-screen workspace smoke
         run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/studyvault-browser/node_modules/playwright/index.mjs" node scripts/browser-workspace-smoke.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: studyvault-workspace-screenshots
+          name: studyvault-workspace-${{ matrix.browser }}
           path: artifacts/workspace-ux/
           if-no-files-found: ignore
 
@@ -105,11 +111,3 @@ jobs:
         run: npm audit --omit=dev --audit-level=high
       - name: Audit the entire dependency tree
         run: npm audit --audit-level=high
-      - name: Generate a proposed lockfile-only repair for review
-        if: failure()
-        run: |
-          npm audit fix --package-lock-only --ignore-scripts --no-fund || true
-          echo LOCK_PATCH_BEGIN
-          git diff --unified=0 -- package.json package-lock.json
-          echo LOCK_PATCH_END
-          npm audit --audit-level=high

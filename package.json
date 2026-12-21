@@ -11,7 +11,7 @@
     "test:watch": "vitest",
     "preview": "vite preview",
     "predev": "node scripts/prepare-pdf-assets.mjs && node scripts/prepare-ocr-assets.mjs",
-    "prebuild": "node scripts/prepare-pdf-assets.mjs && node scripts/prepare-ocr-assets.mjs",
+    "prebuild": "node scripts/check-public-config.mjs && node scripts/prepare-pdf-assets.mjs && node scripts/prepare-ocr-assets.mjs",
     "postbuild": "node scripts/build-offline.mjs && node scripts/bundle-budget.mjs"
   },
   "dependencies": {

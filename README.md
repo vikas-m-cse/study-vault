@@ -131,3 +131,8 @@ Pick local notes and indexed PDFs, find bounded passages, inspect exact source e
 ### Offline, cross-device access and OCR
 
 Prepare the application and document runtimes for offline use, monitor durable outgoing changes, compare learning-state checkpoints across devices, and search locally recognized English scans. [Architecture, privacy, rollout and limits](docs/offline-cross-device-ocr.md).
+
+
+### Production release gate
+
+See [production readiness and release checklist](docs/production-readiness.md). Security and recovery changes are staged for review; live migrations and deployment require a coordinated release. Use only browser-safe Supabase credentials; provider secrets stay server-side.
