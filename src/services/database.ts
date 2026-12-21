@@ -18,7 +18,6 @@ function openDatabase(name: string): Promise<IDBDatabase> {
     const existing = databases.get(name);
     if (existing) return existing.promise;
 
-    let entry: DatabaseEntry;
     const promise = new Promise<IDBDatabase>((resolve, reject) => {
         const request = indexedDB.open(name, DB_VERSION);
         let abandoned = false;
@@ -52,7 +51,7 @@ function openDatabase(name: string): Promise<IDBDatabase> {
             reject(new Error("IndexedDB upgrade blocked by another StudyVault tab. Close other StudyVault tabs and reload."));
         };
     });
-    entry = { promise };
+    const entry: DatabaseEntry = { promise };
     databases.set(name, entry);
     void promise.catch(() => {
         if (databases.get(name) === entry) databases.delete(name);
