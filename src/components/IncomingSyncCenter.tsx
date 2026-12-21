@@ -35,7 +35,20 @@ export default function IncomingSyncCenter() {
             setMessage(reason instanceof Error ? reason.message : "Could not check the cloud.");
         } finally { setBusy(false); }
     }
-    useEffect(() => { void refresh(); }, []);
+    useEffect(() => {
+        let active = true;
+        void Promise.allSettled([reviewCloudChanges(), listRecoveryCopies()]).then(([incoming, recovery]) => {
+            if (!active) return;
+            if (recovery.status === "fulfilled") setCopies(recovery.value);
+            if (incoming.status === "fulfilled") setChanges(incoming.value);
+            else {
+                setError(true);
+                setMessage(incoming.reason instanceof Error ? incoming.reason.message : "Could not check the cloud.");
+            }
+            setBusy(false);
+        });
+        return () => { active = false; };
+    }, []);
     async function accept(change: IncomingChange) {
         const action = change.remote.deleted_at ? "Remove this local record and retain its recovery copy?" : "Use this exact cloud version on this device? The previous local data and attachment will be retained in Recovery copies.";
         if (!window.confirm(action)) return;

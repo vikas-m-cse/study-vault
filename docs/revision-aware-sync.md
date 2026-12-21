@@ -1,5 +1,7 @@
 # Revision-aware cloud synchronization (draft)
 
+**Follow-up:** [Reviewed incoming synchronization](reviewed-incoming-sync.md) implements the incoming sync inbox and explicit cloud-version adoption described below as future work.
+
 This candidate adds a compare-and-set mutation protocol, not complete automatic multi-device reconciliation. It builds on the account-scoped local workspace and retry queue in PR #20.
 
 - Cloud rows have server-managed monotonically increasing revisions. Creation uses expected revision zero; updates and tombstones require the exact observed revision. Replaying the most recent identical operation returns the already-applied result.

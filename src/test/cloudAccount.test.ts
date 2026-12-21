@@ -50,6 +50,27 @@ describe("cloud authorization is bound to the local workspace", () => {
         expect(knownCloudRevision("notes", "note")).toBe(1);
     });
 
+    it("continues ordered cloud reads after short pages and keeps the owner filter", async () => {
+        mocks.getUser.mockResolvedValue({ data: { user: { id: "student-A" } }, error: null });
+        const queries = ["a", "b", null].map(id => {
+            const query = Object.assign(Promise.resolve({ data: id ? [{ record_id: id }] : [], error: null }), {
+                select: vi.fn(), eq: vi.fn(), order: vi.fn(), limit: vi.fn(), gt: vi.fn(),
+            });
+            for (const method of [query.select, query.eq, query.order, query.limit, query.gt]) method.mockReturnValue(query);
+            return query;
+        });
+        queries.forEach(query => mocks.from.mockReturnValueOnce(query));
+        expect((await pullWorkspaceCollection("notes")).map(record => record.record_id)).toEqual(["a", "b"]);
+        for (const query of queries) {
+            expect(query.eq).toHaveBeenCalledWith("user_id", "student-A");
+            expect(query.eq).toHaveBeenCalledWith("collection", "notes");
+            expect(query.order).toHaveBeenCalledWith("record_id", { ascending: true });
+        }
+        expect(queries[0].gt).not.toHaveBeenCalled();
+        expect(queries[1].gt).toHaveBeenCalledWith("record_id", "a");
+        expect(queries[2].gt).toHaveBeenCalledWith("record_id", "b");
+    });
+
     it("blocks attachment uploads and downloads after an account change", async () => {
         await expect(uploadResourceAttachment("resource", new File(["note"], "note.txt"))).rejects.toThrow("account changed");
         await expect(downloadResourceAttachment("student-A/resource/note.txt")).rejects.toThrow("account changed");
