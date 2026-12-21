@@ -111,8 +111,10 @@ async function runOrQueue(
 export async function syncSubjectChanges(current: Subject[], previous: Subject[]): Promise<void> {
     if (!supabase) return;
     const currentIds = new Set(current.map((item) => String(item.id)));
+    const previousById = new Map(previous.map(item => [String(item.id), item]));
+    const changed = current.filter(item => JSON.stringify(item) !== JSON.stringify(previousById.get(String(item.id))));
     await Promise.all([
-        ...current.map((item) => runOrQueue("subjects", String(item.id),
+        ...changed.map((item) => runOrQueue("subjects", String(item.id),
             () => pushWorkspaceRecord("subjects", String(item.id), item))),
         ...previous.filter((item) => !currentIds.has(String(item.id))).map((item) =>
             runOrQueue("subjects", String(item.id),
