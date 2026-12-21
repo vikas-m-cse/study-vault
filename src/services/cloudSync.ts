@@ -1,5 +1,6 @@
 import type { User } from "@supabase/supabase-js";
 import { supabase } from "../lib/supabase";
+import { assertWorkspaceAccount } from "./workspaceScope";
 
 /**
  * Account-scoped cloud persistence.
@@ -42,6 +43,8 @@ async function requireAuthenticatedUser(): Promise<User> {
     if (!data.user) {
         throw new CloudSyncError("Sign in before synchronizing StudyVault data.");
     }
+    try { assertWorkspaceAccount(data.user.id); }
+    catch (error) { throw new CloudSyncError("Cloud sync stopped because the signed-in account changed.", { cause: error }); }
     return data.user;
 }
 
@@ -49,12 +52,13 @@ async function requireAuthenticatedUser(): Promise<User> {
 export async function pullWorkspaceCollection<T = unknown>(
     collection: WorkspaceCollection
 ): Promise<WorkspaceRecord<T>[]> {
-    await requireAuthenticatedUser();
+    const user = await requireAuthenticatedUser();
     if (!supabase) throw new CloudSyncError("Supabase is not configured.");
 
     const { data, error } = await supabase
         .from("workspace_records")
         .select("collection, record_id, data, updated_at, deleted_at")
+        .eq("user_id", user.id)
         .eq("collection", collection)
         .order("updated_at", { ascending: true });
 
