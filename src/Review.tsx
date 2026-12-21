@@ -1,3 +1,4 @@
+import { workspaceStorage } from "./services/workspaceScope";
 import { useEffect, useMemo, useState } from "react";
 import {
   BrainCircuit,
@@ -31,14 +32,14 @@ const STORAGE_KEY = "studyvault-review-v2";
 const REVISION_KEY = "studyvault-revision-recap-v1";
 type RevisionEntry = { conceptId: string; noteId: string; noteTitle: string; title: string; subjectName?: string; prompt: string; answer: string; reviewedAt: number; rating: Rating };
 function readRevisionEntries(): RevisionEntry[] {
-  try { const raw = localStorage.getItem(REVISION_KEY); return raw ? JSON.parse(raw) as RevisionEntry[] : []; } catch { return []; }
+  try { const raw = workspaceStorage.getItem(REVISION_KEY); return raw ? JSON.parse(raw) as RevisionEntry[] : []; } catch { return []; }
 }
 function writeRevisionEntries(entries: RevisionEntry[]) {
-  try { localStorage.setItem(REVISION_KEY, JSON.stringify(entries.slice(-100))); } catch { /* recap is supplemental; preserve core review data */ }
+  try { workspaceStorage.setItem(REVISION_KEY, JSON.stringify(entries.slice(-100))); } catch { /* recap is supplemental; preserve core review data */ }
 }
 function readReviewState(): Record<string, ReviewState> {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = workspaceStorage.getItem(STORAGE_KEY);
     return raw ? JSON.parse(raw) as Record<string, ReviewState> : {};
   } catch {
     return {};
@@ -47,7 +48,7 @@ function readReviewState(): Record<string, ReviewState> {
 
 function writeReviewState(state: Record<string, ReviewState>) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    workspaceStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch {
     // Note content remains safe in IndexedDB even if scheduling cannot be saved.
   }
