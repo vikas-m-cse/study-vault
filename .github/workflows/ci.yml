@@ -67,7 +67,7 @@ jobs:
 
   workspace-browser:
     name: Workspace browser smoke (Chromium)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       VITE_SUPABASE_URL: https://studyvault-test.supabase.co
       VITE_SUPABASE_ANON_KEY: synthetic-test-key

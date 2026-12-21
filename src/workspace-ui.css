@@ -43,3 +43,18 @@
 
 [data-ws-reduce-motion] *,[data-ws-reduce-motion] *::before,[data-ws-reduce-motion] *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
 .ws-panel .sv-offline-center{--text-secondary:#526574;--border:#d8e1e4;--surface:#f7faf9;--text-primary:#20323d}.ws-panel .sv-offline-signal>svg{color:#285b58}.ws-panel .sv-offline-warning{color:#854b1a}.ws-panel .sv-offline-center button{min-height:40px}
+
+/* Harmonize the established study pages without changing their workflows. */
+.ws-layout{--glass-ink:var(--ws-ink);--glass-ink-soft:#3d5261;--glass-muted:var(--ws-muted);--glass-paper:var(--ws-bg);--glass-white:var(--ws-panel);--glass-border:var(--ws-line);--glass-blue:var(--ws-primary);--glass-blue-deep:var(--ws-primary-hover);--color-primary:var(--ws-primary);--color-primary-hover:var(--ws-primary-hover);--color-text:var(--ws-ink);--color-text-secondary:var(--ws-muted);--color-border:var(--ws-line);--color-background:var(--ws-bg)}
+#workspace-main :is(.resources-page,.notes-page,.subjects-page,.review-page) :is(.page-heading,.notes-page-heading,.subjects-heading,.review-v2-header) h1{color:var(--ws-ink)!important}
+#workspace-main :is(.notes-page,.resources-page,.subjects-page) .primary-button,#workspace-main .subjects-page .subject-card-v2 .subject-open-button,#workspace-main .focus-primary-button{color:white!important;background:var(--ws-primary)!important;border-color:var(--ws-primary)!important;box-shadow:none!important}
+#workspace-main :is(.notes-page,.resources-page,.subjects-page) .primary-button:hover,#workspace-main .subjects-page .subject-card-v2 .subject-open-button:hover,#workspace-main .focus-primary-button:hover{background:var(--ws-primary-hover)!important;border-color:var(--ws-primary-hover)!important}
+#workspace-main .notes-page :is(.notes-nav-item.active,.notes-list-item[aria-selected="true"],.notes-list-item.active),#workspace-main .resources-page :is(.resource-subject-option:hover,.resource-subject-option[aria-selected="true"]){color:var(--ws-primary)!important;background:var(--ws-soft)!important}
+#workspace-main .review-page :is(.review-v2-rating-buttons button.good,.review-v2-rating-buttons button[aria-pressed="true"],.review-v2-next){background:var(--ws-soft)!important;color:var(--ws-primary)!important;border-color:#c6dbd2!important}
+#workspace-main .subjects-page .subject-card-art{background:linear-gradient(135deg,#f7faf9,#edf5f3)!important}
+#workspace-main .notes-page :is(.notes-editor-scroll,.notes-editor-panel),#workspace-main .subjects-page :is(.subject-card-v2,.subject-detail-summary,.subject-material-section,.subject-material-card),#workspace-main .review-page :is(.review-selection,.review-v2-main,.review-v2-side-card,.review-v2-concept,.review-v2-question,.review-v2-next-action){background:var(--ws-panel)!important;border-color:var(--ws-line)!important;box-shadow:0 2px 10px #20323d04!important}
+#workspace-main .review-page :is(.review-v2-kicker,.review-v2-source-label,.review-v2-meta){color:var(--ws-muted)!important}
+#workspace-main .review-page .review-v2-recall textarea{background:#f7faf9!important;border-color:var(--ws-line)!important}
+@media(max-width:900px){#workspace-main :is(.notes-page,.resources-page,.subjects-page) .primary-button{min-height:44px}}
+
+.ws-new-recall{display:flex;flex-direction:column;align-items:flex-start;gap:2px;margin-top:12px;font-size:12px;color:#3b5e56}.ws-new-recall .ws-link-button{margin-top:0}

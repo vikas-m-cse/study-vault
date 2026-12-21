@@ -37,7 +37,7 @@ export default function Dashboard({resources,subjects,onAddResource,onOpenReview
                 </div>
                 <div className="ws-today" aria-label="Review queue"><div className="ws-today-header"><span>Review queue</span><BrainCircuit size={19}/></div><div className="ws-today-number">{metric(due)}</div><p>{loading?"Checking your notes":due===null?"Review data unavailable":due===0?"No scheduled reviews need attention":"Concepts need your attention"}</p>
                     {review&&<div className="ws-queue-detail"><span>{review.overdue} overdue</span><span>{review.dueNow} due now</span><span>{review.unscheduled} unscheduled</span></div>}
-                    {first!==null&&first>0&&<button type="button" className="ws-link-button" onClick={()=>onOpenReview(review?.newIds)}>Start {review?.newIds.length} new concepts <ChevronRight size={16}/></button>}
+                    {first!==null&&first>0&&<div className="ws-new-recall"><span>{first} new concepts available</span><button type="button" className="ws-link-button" onClick={()=>onOpenReview(review?.newIds)}>Start {review?.newIds.length} new concepts <ChevronRight size={16}/></button></div>}
                 </div>
             </section>
             <section aria-labelledby="ws-actions-heading"><div className="ws-section-heading"><h2 id="ws-actions-heading">Make progress</h2>{onOpenProgress&&<button type="button" className="ws-link-button" onClick={onOpenProgress}>View analytics <ChevronRight size={16}/></button>}</div>

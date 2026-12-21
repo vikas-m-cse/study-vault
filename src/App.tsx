@@ -1,5 +1,5 @@
 
-import { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react";
+import { useState, useEffect, useCallback, useRef, useSyncExternalStore, lazy, Suspense } from "react";
 import type { Session } from "@supabase/supabase-js";
 import AuthScreen from "./components/AuthScreen";
 import WorkspaceGate from "./components/WorkspaceGate";
@@ -39,6 +39,7 @@ const StudyAssistant=lazy(()=>import("./StudyAssistant"));
 const FocusCockpit=lazy(()=>import("./FocusCockpit"));
 const BackupCenter=lazy(()=>import("./components/BackupCenter"));
 import OfflineCenter from "./components/OfflineCenter";
+import { offlineStatus,subscribeOffline } from "./services/offline";
 const CloudConflictCenter=lazy(()=>import("./components/CloudConflictCenter"));
 const StudyVaultToolbar=lazy(()=>import("./components/StudyVaultToolbar"));
 import {
@@ -307,6 +308,7 @@ function WorkspaceApp({ session }: { session: Session }) {
     const [mobileNav,setMobileNav]=useState(false);
     const [online,setOnline]=useState(navigator.onLine);
     const [preferences,setPreferences]=useState(loadWorkspacePreferences);
+    const offlineState=useSyncExternalStore(subscribeOffline,()=>offlineStatus().state,()=>"unsupported" as const);
     const previousPage=useRef(activePage);
     useEffect(()=>{
         const update=()=>setOnline(navigator.onLine);
@@ -317,7 +319,7 @@ function WorkspaceApp({ session }: { session: Session }) {
         document.title="StudyVault — "+activePage;
         if(previousPage.current!==activePage){
             previousPage.current=activePage;
-            const timer=window.setTimeout(()=>{const main=document.getElementById("workspace-main");main?.focus({preventScroll:true});if(typeof main?.scrollIntoView==="function")main.scrollIntoView({block:"start",behavior:"instant"});},0);
+            const timer=window.setTimeout(()=>{const main=document.getElementById("workspace-main");main?.focus({preventScroll:true});document.documentElement.scrollTop=0;document.body.scrollTop=0;},0);
             return ()=>window.clearTimeout(timer);
         }
     },[activePage]);
@@ -607,6 +609,7 @@ function WorkspaceApp({ session }: { session: Session }) {
                 <Topbar activePage={activePage} compact={compact} navigationOpen={mobileNav} onOpenNavigation={()=>setMobileNav(true)}
                     onAddResource={handleAddResource} onOpenBackup={()=>setIsBackupOpen(true)} onOpenSearch={()=>setIsSearchOpen(true)}
                     onOpenSettings={()=>navigate("Settings")} online={online} pending={pendingCloudChanges} conflicts={conflictCount}/>
+                {offlineState==="update-ready"&&<div className="ws-notice" role="status">An application update is ready. Save your work and close all StudyVault tabs before reopening.<button className="ws-link-button" type="button" onClick={()=>navigate("Settings")}>Device settings</button></div>}
                 {migrationMessage&&<div className="ws-notice" role="status">{migrationMessage}<button type="button" className="ws-link-button" onClick={()=>setMigrationMessage(null)}>Dismiss</button></div>}
                 {storageError&&<div className="ws-notice is-error" role="alert">{storageError}</div>}
                 {queueIssue&&activePage!=="Settings"&&<div className="ws-notice is-error" role="alert">{queueIssue}<button type="button" className="ws-link-button" onClick={()=>navigate("Settings")}>Device settings</button></div>}

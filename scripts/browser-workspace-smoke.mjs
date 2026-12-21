@@ -34,7 +34,7 @@ try{
     assert.equal(await page.getByRole("combobox",{name:"Search your knowledge"}).evaluate(el=>el===document.activeElement),true);
     await page.keyboard.press("Escape");await page.getByRole("dialog",{name:"Search your knowledge"}).waitFor({state:"detached"});
     assert.equal(await search.evaluate(el=>el===document.activeElement),true);
-    await page.setViewportSize({width:390,height:844});await verifyReflow("mobile dashboard");await page.screenshot({path:"artifacts/workspace-ux/dashboard-mobile.png",fullPage:true});
+    await page.setViewportSize({width:390,height:844});await page.getByRole("button",{name:"Open navigation"}).waitFor();await verifyReflow("mobile dashboard");await page.screenshot({path:"artifacts/workspace-ux/dashboard-mobile.png",fullPage:true});
     const menu=page.getByRole("button",{name:"Open navigation"});await menu.click();
     const drawer=page.getByRole("dialog",{name:"Workspace navigation"});await drawer.waitFor();
     await page.keyboard.press("Escape");await drawer.waitFor({state:"detached"});

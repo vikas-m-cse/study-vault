@@ -1,4 +1,4 @@
-/* StudyVault planner — same restrained dark workspace, clearer workflow hierarchy. */
+/* StudyVault planner — shared light workspace, clearer workflow hierarchy. */
 .ap-page{--ap-surface:#ffffff;--ap-inset:#f4f7f7;--ap-line:#d7e1e3;--ap-text:#20323d;--ap-muted:#526574;--ap-accent:#285e59;--ap-mint:#237354;--ap-warn:#8b581b;max-width:1440px;margin:auto;color:var(--ap-text);font-size:14px}
 .ap-page h1,.ap-page h2,.ap-page h3,.ap-page h4,.ap-page p{margin:0}
 .ap-heading{display:flex;justify-content:space-between;align-items:flex-end;gap:20px;flex-wrap:wrap;margin-bottom:24px}
