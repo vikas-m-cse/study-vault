@@ -68,7 +68,7 @@ Install dependencies:
 npm install
 ```
 
-Configure Supabase using a copy of `.env.example` named `.env.local`. The current app requires an authenticated Supabase session to open its local workspace. Each account now has a separate browser database and study-settings namespace. Existing users can explicitly recover their previous local workspace without deleting the original. See [account-safe workspace and recovery](docs/account-safe-workspace.md) before upgrading; fully offline launch and conflict-safe multi-device synchronization remain roadmap items.
+Configure Supabase using a copy of `.env.example` named `.env.local`. The current app requires an authenticated Supabase session to open its local workspace. Each account now has a separate browser database and study-settings namespace. Existing users can explicitly recover their previous local workspace without deleting the original. See [account-safe workspace and recovery](docs/account-safe-workspace.md) before upgrading; the draft offline shell supports previously cached sessions, and cross-device changes use explicit revision review.
 
 Run locally:
 
@@ -126,3 +126,8 @@ Read PDFs inside StudyVault, bookmark pages, capture highlighted source passages
 ### Source-grounded Study Assistant
 
 Pick local notes and indexed PDFs, find bounded passages, inspect exact source evidence, and optionally request a source-checked explanation, revision outline or written practice draft. External generation is disabled by default and requires a staged server bridge, configured secrets/budget and explicit consent per request. See [design, limitations and rollout checklist](docs/source-grounded-assistant.md).
+
+
+### Offline, cross-device access and OCR
+
+Prepare the application and document runtimes for offline use, monitor durable outgoing changes, compare learning-state checkpoints across devices, and search locally recognized English scans. [Architecture, privacy, rollout and limits](docs/offline-cross-device-ocr.md).

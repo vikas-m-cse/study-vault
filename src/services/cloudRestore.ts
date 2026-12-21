@@ -14,6 +14,7 @@ import {
 import { pullWorkspaceCollection, type WorkspaceCollection, type WorkspaceRecord } from "./cloudSync";
 import { downloadResourceAttachment } from "./attachmentSync";
 
+type CoreCollection=Exclude<WorkspaceCollection,"study_state">;
 const TIMETABLE_PLAN_KEY = "studyvault-daily-timetable-v1";
 const TIMETABLE_COMPLETION_KEY = "studyvault-timetable-completions-v1";
 
@@ -22,7 +23,7 @@ type StoredResource = Omit<Resource, "file"> & { hasFile: boolean };
 type StoredFile = { id: string; blob: Blob; name: string; mimeType: string };
 
 export type RestoreSummary = {
-    restored: Record<WorkspaceCollection, number>;
+    restored: Record<CoreCollection, number>;
     attachmentsDownloaded: number;
 };
 
@@ -113,7 +114,7 @@ export async function mergeCloudSubjectsToLocal(): Promise<{
  * Existing local data is never cleared or merged.
  */
 export async function restoreCloudWorkspaceToLocal(): Promise<RestoreSummary> {
-    const collections: WorkspaceCollection[] = [
+    const collections: CoreCollection[] = [
         "subjects", "resources", "notes", "folders", "timetable", "timetable_completions",
     ];
     const snapshots = await Promise.all(collections.map((collection) => pullWorkspaceCollection(collection)));
@@ -236,23 +237,23 @@ export async function restoreCloudWorkspaceToLocal(): Promise<RestoreSummary> {
 
 
 export type WorkspaceMergeSummary = {
-    added: Record<WorkspaceCollection, number>;
+    added: Record<CoreCollection, number>;
     attachmentsDownloaded: number;
 };
 
 /** Add missing cloud workspace records without overwriting or deleting local data. */
 export async function mergeCloudWorkspaceToLocal(): Promise<WorkspaceMergeSummary> {
-    const collections: WorkspaceCollection[] = ["subjects", "resources", "notes", "folders", "timetable", "timetable_completions"];
+    const collections: CoreCollection[] = ["subjects", "resources", "notes", "folders", "timetable", "timetable_completions"];
     const snapshots = await Promise.all(collections.map((collection) => pullWorkspaceCollection(collection)));
     const byCollection = new Map(collections.map((collection, index) => [collection, snapshots[index]]));
-    const active = (collection: WorkspaceCollection) => (byCollection.get(collection) ?? []).filter((row) => !row.deleted_at);
+    const active = (collection: CoreCollection) => (byCollection.get(collection) ?? []).filter((row) => !row.deleted_at);
 
     const subjects = active("subjects").map((row) => row.data as Subject);
     const folders = active("folders").map((row) => row.data as Folder);
     const notes = active("notes").map((row) => row.data as Note);
     const resources = active("resources").map((row) => row.data as Omit<Resource, "file">);
 
-    const validateIds = (collection: WorkspaceCollection, values: Array<{ id?: unknown }>) => {
+    const validateIds = (collection: CoreCollection, values: Array<{ id?: unknown }>) => {
         for (const value of values) {
             const id = String(value?.id ?? "");
             if (!id || !active(collection).some((row) => row.record_id === id)) {
@@ -302,11 +303,11 @@ export async function mergeCloudWorkspaceToLocal(): Promise<WorkspaceMergeSummar
         folders: new Set((existing[4] as Folder[]).map((item) => item.id)),
     };
     const inserted: WorkspaceRecord[] = [];
-    const mark = (collection: WorkspaceCollection, id: string) => {
+    const mark = (collection: CoreCollection, id: string) => {
         const row = active(collection).find(candidate => candidate.record_id === id);
         if (row) inserted.push(row);
     };
-    const added: Record<WorkspaceCollection, number> = { subjects: 0, resources: 0, notes: 0, folders: 0, timetable: 0, timetable_completions: 0 };
+    const added: Record<CoreCollection, number> = { subjects: 0, resources: 0, notes: 0, folders: 0, timetable: 0, timetable_completions: 0 };
 
     for (const item of subjects) if (!ids.subjects.has(item.id)) { stores.subjects.add(item); ids.subjects.add(item.id); added.subjects += 1; mark("subjects", String(item.id)); }
     for (const item of folders) if (!ids.folders.has(item.id)) { stores.folders.add(item); ids.folders.add(item.id); added.folders += 1; mark("folders", item.id); }

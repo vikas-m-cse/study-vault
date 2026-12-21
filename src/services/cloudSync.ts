@@ -15,7 +15,8 @@ export type WorkspaceCollection =
     | "notes"
     | "folders"
     | "timetable"
-    | "timetable_completions";
+    | "timetable_completions"
+    | "study_state";
 
 export type WorkspaceRecord<T = unknown> = {
     collection: WorkspaceCollection;

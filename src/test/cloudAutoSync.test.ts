@@ -1,7 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Note } from "../types/note";
 import { bindWorkspaceAccount, RETRY_QUEUE_KEY, workspaceStorage } from "../services/workspaceScope";
-import { flushPendingCloudSync, getCloudConflicts, keepLocalConflict, syncNote, syncNoteDeletion } from "../services/cloudAutoSync";
+import { flushPendingCloudSync, getCloudConflicts, getPendingCloudChanges, keepLocalConflict, syncNote, syncNoteDeletion } from "../services/cloudAutoSync";
 
 import { CloudConflictError, rememberCloudRevision } from "../services/cloudRevision";
 
@@ -26,7 +26,29 @@ beforeEach(() => {
     mocks.getUser.mockReset().mockResolvedValue({ data: { user: { id: "student-A" } }, error: null });
 });
 
+afterEach(()=>vi.restoreAllMocks());
 describe("durable account-bound cloud queue", () => {
+    it("queues offline edits without contacting cloud and preserves corrupt queues",async()=>{
+        vi.spyOn(navigator,"onLine","get").mockReturnValue(false);
+        await syncNote(note);
+        expect(mocks.upsert).not.toHaveBeenCalled();
+        expect(getPendingCloudChanges()).toHaveLength(1);
+        workspaceStorage.setItem(RETRY_QUEUE_KEY,"{broken");
+        await expect(syncNoteDeletion(note.id)).rejects.toThrow("queue could not be verified");
+        expect(workspaceStorage.getItem(RETRY_QUEUE_KEY)).toBe("{broken");
+    });
+    it("rebases an edit queued during an acknowledged in-flight edit onto that exact revision",async()=>{
+        let finish:()=>void=()=>undefined;let started:()=>void=()=>undefined;
+        const firstStarted=new Promise<void>(resolve=>{started=resolve;});
+        const row={collection:"notes" as const,record_id:note.id,data:note,updated_at:note.updatedAt,deleted_at:null,last_operation_id:null,revision:1};
+        mocks.upsert.mockImplementationOnce(async()=>{started();await new Promise<void>(resolve=>{finish=resolve;});rememberCloudRevision(row);});
+        const a=syncNote(note);await firstStarted;
+        const b=syncNote({...note,title:"New edit"});
+        expect(queue()[0].expectedRevision).toBe(0);
+        finish();await Promise.all([a,b]);
+        expect(mocks.upsert).toHaveBeenLastCalledWith("notes",note.id,expect.objectContaining({title:"New edit"}),expect.objectContaining({expectedRevision:1}));
+        expect(queue()).toEqual([]);
+    });
     it("persists intent before the request and keeps failed writes pending", async () => {
         mocks.upsert.mockRejectedValueOnce(new Error("Network unavailable"));
         const sync = syncNote(note);

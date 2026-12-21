@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { acceptCloudVersion, listRecoveryCopies, reviewCloudChanges, type IncomingChange, type RecoveryCopy } from "../services/incomingCloudSync";
 import { exitSyncReview } from "../services/syncReviewMode";
 import "./incoming-sync.css";
+import StudyCheckpoints from "./StudyCheckpoints";
 
 function download(blob: Blob, name: string) {
     const url = URL.createObjectURL(blob);
@@ -21,6 +22,7 @@ export default function IncomingSyncCenter() {
     const [copies, setCopies] = useState<RecoveryCopy[]>([]);
     const [busy, setBusy] = useState(true);
     const [applying, setApplying] = useState(false);
+    const [checkpointBusy,setCheckpointBusy]=useState(false);
     const [message, setMessage] = useState("");
     const [error, setError] = useState(false);
     async function refresh() {
@@ -68,9 +70,9 @@ export default function IncomingSyncCenter() {
     return <main className="sv-sync-screen">
         <header className="sv-sync-header">
             <div><span className="sv-sync-brand">StudyVault</span><h1>Cloud sync inbox</h1><p>Review changes from other devices before replacing local material.</p></div>
-            <button className="sv-sync-secondary" type="button" disabled={applying} onClick={exitSyncReview}>Return to workspace</button>
+            <button className="sv-sync-secondary" type="button" disabled={applying||checkpointBusy} onClick={exitSyncReview}>Return to workspace</button>
         </header>
-        <div className="sv-sync-toolbar"><h2>Incoming changes <span>{changes.length}</span></h2><button className="sv-sync-secondary" type="button" disabled={busy} onClick={() => void refresh()}>Refresh</button></div>
+        <div className="sv-sync-toolbar"><h2>Incoming changes <span>{changes.length}</span></h2><button className="sv-sync-secondary" type="button" disabled={busy||checkpointBusy} onClick={() => void refresh()}>Refresh</button></div>
         {busy && <p role="status">Checking workspace versions…</p>}
         {message && <p className={error ? "sv-sync-error" : "sv-sync-message"} role={error ? "alert" : "status"}>{message}</p>}
         {!busy && !error && changes.length === 0 && <p className="sv-sync-empty">You're up to date with the available cloud revisions.</p>}
@@ -83,6 +85,7 @@ export default function IncomingSyncCenter() {
             {change.blocked ? <p role="status">A local upload is still pending. Return to the workspace to retry it before replacing this record.</p> :
                 <button type="button" className="sv-sync-primary" disabled={busy} onClick={() => void accept(change)}>{change.remote.deleted_at ? "Accept cloud deletion" : change.local.value === null ? "Receive record" : "Use cloud version"}</button>}
         </article>)}</div>
+        <StudyCheckpoints onBusy={setCheckpointBusy} disabled={busy||applying} onRecovery={async()=>{setCopies(await listRecoveryCopies());}}/>
         <div className="sv-sync-toolbar"><h2>Recovery copies <span>{copies.length}</span></h2></div>
         <p>Previous local records are retained on this device. Export important copies and attachments before clearing browser storage.</p>
         {copies.length === 0 && <p className="sv-sync-empty">No replaced local versions yet.</p>}

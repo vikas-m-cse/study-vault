@@ -29,6 +29,8 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: Type-check and build
         run: npm run build
+      - name: Exercise generated offline cache and local OCR engine
+        run: node scripts/test-offline-worker.mjs && node scripts/ocr-smoke.mjs
       - name: Run tests
         run: npm test
       - name: Lint
@@ -48,7 +50,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Exercise schema, RLS, and revision preconditions
         run: |
-          for sql in supabase/tests/workspace_revision_bootstrap.sql supabase/migrations/20261031000100_create_user_workspaces.sql supabase/pending-migrations/workspace_revision_protocol.sql supabase/tests/workspace_revision_protocol.sql supabase/pending-migrations/study_assistant_quota.sql supabase/tests/study_assistant_quota.sql; do
+          for sql in supabase/tests/workspace_revision_bootstrap.sql supabase/migrations/20261031000100_create_user_workspaces.sql supabase/pending-migrations/workspace_revision_protocol.sql supabase/tests/workspace_revision_protocol.sql supabase/tests/study_checkpoints.sql supabase/pending-migrations/study_assistant_quota.sql supabase/tests/study_assistant_quota.sql; do
             docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -d studyvault_test -v ON_ERROR_STOP=1 < "$sql" || exit 1
           done
 

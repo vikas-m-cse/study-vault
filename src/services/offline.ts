@@ -9,9 +9,9 @@ function supported(){return import.meta.env.PROD&&"serviceWorker" in navigator&&
 export function offlineStatus():OfflineStatus{
     const online=navigator.onLine;
     if(!supported())return {online,state:"unsupported"};
-    if(failed)return {online,state:"error"};
     if(registration?.waiting)return {online,state:"update-ready"};
-    return {online,state:navigator.serviceWorker.controller?.scriptURL===new URL(import.meta.env.BASE_URL+"sw.js",location.origin).href?"ready":"preparing"};
+    if(navigator.serviceWorker.controller?.scriptURL===new URL(import.meta.env.BASE_URL+"sw.js",location.origin).href)return {online,state:"ready"};
+    return {online,state:failed?"error":"preparing"};
 }
 export function subscribeOffline(listener:()=>void):()=>void{
     listeners.add(listener);

@@ -35,6 +35,8 @@ vi.mock("../services/cloudAutoSync", () => ({
     syncFolderDeletion: vi.fn(async () => undefined),
     syncTimetable: vi.fn(async () => undefined),
     flushPendingCloudSync: vi.fn(async () => ({ synced: 0, pending: 0 })),
+    getPendingCloudChanges: vi.fn(()=>[]),
+    SYNC_QUEUE_EVENT: "studyvault:sync-queue-updated",
 }));
 
 const subjects: Subject[] = [{

@@ -4,6 +4,18 @@ alter table public.workspace_records
     add column revision integer not null default 1 check (revision >= 1),
     add column last_operation_id uuid;
 
+-- The new collection contains explicitly reviewed, single-domain study checkpoints.
+alter table public.workspace_records drop constraint workspace_records_collection_check;
+alter table public.workspace_records add constraint workspace_records_collection_check
+    check (collection in ('subjects','resources','notes','folders','timetable','timetable_completions','study_state'));
+alter table public.workspace_records add constraint workspace_study_state_check
+    check (collection <> 'study_state' or (
+        record_id in ('exam','planner','focus_history','pdf_annotations')
+        and deleted_at is null and jsonb_typeof(data) = 'object'
+        and coalesce(data->>'schema','') = '1'
+        and coalesce(data->>'domain','') = record_id and data ? 'value'
+        and octet_length(data::text) <= 1000000
+    ));
 create function public.guard_workspace_revision() returns trigger
 language plpgsql security invoker set search_path = '' as $$
 begin
@@ -48,7 +60,8 @@ begin
     end if;
     if p_expected_revision is null or p_expected_revision < 0 or p_operation_id is null
        or p_deleted is null or p_data is null or p_collection is null
-       or p_collection not in ('subjects','resources','notes','folders','timetable','timetable_completions')
+       or p_collection not in ('subjects','resources','notes','folders','timetable','timetable_completions','study_state')
+       or (p_collection = 'study_state' and p_deleted)
        or p_record_id is null or btrim(p_record_id) = '' then
         raise exception 'Invalid workspace mutation' using errcode = '22023';
     end if;

@@ -12,17 +12,18 @@ import {
     type WorkspaceCollection,
 } from "./cloudSync";
 
+type CoreCollection=Exclude<WorkspaceCollection,"study_state">;
 const TIMETABLE_PLAN_KEY = "studyvault-daily-timetable-v1";
 const TIMETABLE_COMPLETION_KEY = "studyvault-timetable-completions-v1";
 
 export type MigrationSummary = {
-    uploaded: Record<WorkspaceCollection, number>;
+    uploaded: Record<CoreCollection, number>;
     skipped: number;
     attachmentsUploaded: number;
 };
 
 type LocalRecord = {
-    collection: WorkspaceCollection;
+    collection: CoreCollection;
     id: string;
     data: unknown;
     updatedAt: string;
@@ -51,7 +52,7 @@ function timestampOf(value: unknown): string {
 }
 
 function recordsFromArray<T extends { id: string | number }>(
-    collection: WorkspaceCollection,
+    collection: CoreCollection,
     values: T[]
 ): LocalRecord[] {
     return values.map((value) => ({
@@ -117,7 +118,7 @@ export async function migrateLocalWorkspaceToCloud(): Promise<MigrationSummary> 
         });
     }
 
-    const collections: WorkspaceCollection[] = [
+    const collections: CoreCollection[] = [
         "subjects", "resources", "notes", "folders", "timetable", "timetable_completions",
     ];
 
@@ -154,7 +155,7 @@ export async function migrateLocalWorkspaceToCloud(): Promise<MigrationSummary> 
         }
     }
 
-    const uploaded: Record<WorkspaceCollection, number> = {
+    const uploaded: Record<CoreCollection, number> = {
         subjects: 0,
         resources: 0,
         notes: 0,
@@ -197,7 +198,7 @@ export async function migrateLocalWorkspaceToCloud(): Promise<MigrationSummary> 
 
 
 export type LocalCloudMergeSummary = {
-    uploaded: Record<WorkspaceCollection, number>;
+    uploaded: Record<CoreCollection, number>;
     skippedExistingCloud: number;
     attachmentsUploaded: number;
 };
@@ -236,13 +237,13 @@ export async function mergeLocalWorkspaceMissingToCloud(): Promise<LocalCloudMer
         localRecords.push({ collection: "timetable_completions", id: "by-date", data: completions, updatedAt: new Date().toISOString() });
     }
 
-    const collections: WorkspaceCollection[] = [
+    const collections: CoreCollection[] = [
         "subjects", "resources", "notes", "folders", "timetable", "timetable_completions",
     ];
     const snapshots = await Promise.all(collections.map((collection) => pullWorkspaceCollection(collection)));
     const cloudKeys = new Set(snapshots.flat().map((remote) => `${remote.collection}:${remote.record_id}`));
 
-    const uploaded: Record<WorkspaceCollection, number> = {
+    const uploaded: Record<CoreCollection, number> = {
         subjects: 0, resources: 0, notes: 0, folders: 0, timetable: 0, timetable_completions: 0,
     };
     let skippedExistingCloud = 0;

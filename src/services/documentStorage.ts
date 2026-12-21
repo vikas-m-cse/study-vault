@@ -7,19 +7,19 @@ import type { Resource } from "../types/resource";
 export const PDF_ANNOTATIONS_KEY="studyvault-pdf-annotations-v1";
 export type AnnotationState={schema:1;revision:number;annotations:PdfAnnotation[]};
 const empty=():AnnotationState=>({schema:1,revision:0,annotations:[]});
-function assertState(value:unknown):asserts value is AnnotationState{
+export function assertAnnotationState(value:unknown):asserts value is AnnotationState{
     if(!value||typeof value!=="object"||!("schema" in value)||value.schema!==1||!("revision" in value)||typeof value.revision!=="number"||!Number.isSafeInteger(value.revision)||value.revision<0||
         !("annotations" in value)||!Array.isArray(value.annotations)||!value.annotations.every(isPdfAnnotation)||new Set(value.annotations.map(a=>a.id)).size!==value.annotations.length)throw new Error("Saved PDF annotations are invalid. Export a backup before recovery.");
 }
 export function loadAnnotations():AnnotationState{
     const raw=workspaceStorage.getItem(PDF_ANNOTATIONS_KEY);if(raw===null)return empty();
     let value:unknown;try{value=JSON.parse(raw);}catch{throw new Error("Saved PDF annotations could not be read. Export a backup before recovery.");}
-    assertState(value);return value;
+    assertAnnotationState(value);return value;
 }
 export function saveAnnotations(state:AnnotationState):AnnotationState{
     const previous=loadAnnotations();
     if(previous.revision!==state.revision)throw new Error("Annotations changed in another context. Refresh before saving.");
-    const next={...state,revision:state.revision+1};assertState(next);workspaceStorage.setItem(PDF_ANNOTATIONS_KEY,JSON.stringify(next));return next;
+    const next={...state,revision:state.revision+1};assertAnnotationState(next);workspaceStorage.setItem(PDF_ANNOTATIONS_KEY,JSON.stringify(next));return next;
 }
 export function putAnnotation(state:AnnotationState,annotation:PdfAnnotation):AnnotationState{
     if(!isPdfAnnotation(annotation))throw new Error("Invalid PDF annotation.");

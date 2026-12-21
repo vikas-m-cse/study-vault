@@ -18,7 +18,7 @@ const date = (value: unknown): value is string => typeof value==="string" && val
 const unique = (keys: string[]) => new Set(keys).size===keys.length;
 const maxGoalMinutes = 100_000;
 
-function assertState(value: unknown): asserts value is PlannerState {
+export function assertPlannerState(value: unknown): asserts value is PlannerState {
     if (!record(value) || !record(value.settings) || !Array.isArray(value.goals) || !Array.isArray(value.logs) || !Array.isArray(value.deferred) || !Array.isArray(value.targets)) throw new Error("The adaptive planner data is not valid.");
     const s = value.settings;
     if (!Array.isArray(s.minutesByWeekday) || s.minutesByWeekday.length!==7 || !s.minutesByWeekday.every(m=>int(m,0,MAX_DAILY_MINUTES)) ||
@@ -36,11 +36,11 @@ export function loadPlannerState(): PlannerState {
     if (raw===null) return emptyPlannerState();
     let parsed: unknown;
     try { parsed=JSON.parse(raw); } catch { throw new Error("Saved planner data cannot be read. Export a backup before changing it."); }
-    assertState(parsed);
+    assertPlannerState(parsed);
     return parsed;
 }
 export function savePlannerState(state: PlannerState): void {
-    assertState(state);
+    assertPlannerState(state);
     workspaceStorage.setItem(PLANNER_KEY,JSON.stringify(state));
 }
 
