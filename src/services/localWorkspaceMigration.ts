@@ -1,3 +1,4 @@
+import { newMutation } from "./cloudRevision";
 import { workspaceStorage } from "./workspaceScope";
 import type { Resource } from "../types/resource";
 import type { Subject } from "../Subjects";
@@ -144,7 +145,7 @@ export async function migrateLocalWorkspaceToCloud(): Promise<MigrationSummary> 
             const localData = local?.collection === "resources" && local.data && typeof local.data === "object"
                 ? { ...(local.data as Record<string, unknown>), cloudFilePath: undefined }
                 : local?.data;
-            if (!local || JSON.stringify(localData) !== JSON.stringify(remoteData)) {
+            if (remote.deleted_at || !local || JSON.stringify(localData) !== JSON.stringify(remoteData)) {
                 throw new Error(
                     "This account already has different cloud workspace data. Migration stopped to prevent overwriting or mixing data."
                 );
@@ -183,7 +184,7 @@ export async function migrateLocalWorkspaceToCloud(): Promise<MigrationSummary> 
             continue;
         }
 
-        await pushWorkspaceRecord(record.collection, record.id, data, record.updatedAt);
+        await pushWorkspaceRecord(record.collection, record.id, data, newMutation(existing?.revision ?? 0));
         if (!existingCloudKeys.has(key)) uploaded[record.collection] += 1;
     }
 
@@ -261,7 +262,7 @@ export async function mergeLocalWorkspaceMissingToCloud(): Promise<LocalCloudMer
             attachmentsUploaded += 1;
         }
 
-        await pushWorkspaceRecord(record.collection, record.id, data, record.updatedAt);
+        await pushWorkspaceRecord(record.collection, record.id, data, newMutation());
         cloudKeys.add(key);
         uploaded[record.collection] += 1;
     }

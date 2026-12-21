@@ -1,3 +1,4 @@
+import { rememberCloudRevision } from "./cloudRevision";
 import { workspaceStorage } from "./workspaceScope";
 import type { Subject } from "../Subjects";
 import type { Resource } from "../types/resource";
@@ -10,7 +11,7 @@ import {
     STORE_RESOURCES,
     STORE_SUBJECTS,
 } from "./database";
-import { pullWorkspaceCollection, type WorkspaceCollection } from "./cloudSync";
+import { pullWorkspaceCollection, type WorkspaceCollection, type WorkspaceRecord } from "./cloudSync";
 import { downloadResourceAttachment } from "./attachmentSync";
 
 const TIMETABLE_PLAN_KEY = "studyvault-daily-timetable-v1";
@@ -66,6 +67,7 @@ export async function mergeCloudSubjectsToLocal(): Promise<{
     const store = tx.objectStore(STORE_SUBJECTS);
     let added = 0;
     let alreadyPresent = 0;
+    const inserted = new Set<string>();
 
     const complete = new Promise<void>((resolve, reject) => {
         tx.oncomplete = () => resolve();
@@ -88,6 +90,7 @@ export async function mergeCloudSubjectsToLocal(): Promise<{
             // add() is insert-only; it cannot overwrite an existing subject.
             store.add(subject);
             existingIds.add(subject.id);
+            inserted.add(String(subject.id));
             added += 1;
         }
     };
@@ -100,6 +103,7 @@ export async function mergeCloudSubjectsToLocal(): Promise<{
     };
 
     await complete;
+    for (const row of active) if (inserted.has(row.record_id)) rememberCloudRevision(row);
     return { added, alreadyPresent };
 }
 
@@ -212,6 +216,11 @@ export async function restoreCloudWorkspaceToLocal(): Promise<RestoreSummary> {
     if (restorePlan && plan) workspaceStorage.setItem(TIMETABLE_PLAN_KEY, JSON.stringify(plan.data));
     if (restoreCompletions && completions) workspaceStorage.setItem(TIMETABLE_COMPLETION_KEY, JSON.stringify(completions.data));
 
+    for (const collection of ["subjects", "resources", "notes", "folders"] as const) {
+        for (const row of byCollection.get(collection) ?? []) if (!row.deleted_at) rememberCloudRevision(row);
+    }
+    if (restorePlan && plan) rememberCloudRevision(plan);
+    if (restoreCompletions && completions) rememberCloudRevision(completions);
     return {
         restored: {
             subjects: subjects.length,
@@ -292,21 +301,27 @@ export async function mergeCloudWorkspaceToLocal(): Promise<WorkspaceMergeSummar
         notes: new Set((existing[3] as Note[]).map((item) => item.id)),
         folders: new Set((existing[4] as Folder[]).map((item) => item.id)),
     };
+    const inserted: WorkspaceRecord[] = [];
+    const mark = (collection: WorkspaceCollection, id: string) => {
+        const row = active(collection).find(candidate => candidate.record_id === id);
+        if (row) inserted.push(row);
+    };
     const added: Record<WorkspaceCollection, number> = { subjects: 0, resources: 0, notes: 0, folders: 0, timetable: 0, timetable_completions: 0 };
 
-    for (const item of subjects) if (!ids.subjects.has(item.id)) { stores.subjects.add(item); ids.subjects.add(item.id); added.subjects += 1; }
-    for (const item of folders) if (!ids.folders.has(item.id)) { stores.folders.add(item); ids.folders.add(item.id); added.folders += 1; }
+    for (const item of subjects) if (!ids.subjects.has(item.id)) { stores.subjects.add(item); ids.subjects.add(item.id); added.subjects += 1; mark("subjects", String(item.id)); }
+    for (const item of folders) if (!ids.folders.has(item.id)) { stores.folders.add(item); ids.folders.add(item.id); added.folders += 1; mark("folders", item.id); }
     for (const item of storedResources) if (!ids.resources.has(item.id)) {
-        stores.resources.add(item); ids.resources.add(item.id); added.resources += 1;
+        stores.resources.add(item); ids.resources.add(item.id); added.resources += 1; mark("resources", item.id);
         const file = preparedFiles.find((candidate) => candidate.id === item.id);
         if (file && !ids.files.has(file.id)) { stores.files.add(file); ids.files.add(file.id); }
     }
-    for (const item of notes) if (!ids.notes.has(item.id)) { stores.notes.add(item); ids.notes.add(item.id); added.notes += 1; }
+    for (const item of notes) if (!ids.notes.has(item.id)) { stores.notes.add(item); ids.notes.add(item.id); added.notes += 1; mark("notes", item.id); }
     await done;
 
     const plan = active("timetable").find((row) => row.record_id === "plan");
     const completions = active("timetable_completions").find((row) => row.record_id === "by-date");
-    if (plan && workspaceStorage.getItem(TIMETABLE_PLAN_KEY) === null) { workspaceStorage.setItem(TIMETABLE_PLAN_KEY, JSON.stringify(plan.data)); added.timetable = 1; }
-    if (completions && workspaceStorage.getItem(TIMETABLE_COMPLETION_KEY) === null) { workspaceStorage.setItem(TIMETABLE_COMPLETION_KEY, JSON.stringify(completions.data)); added.timetable_completions = 1; }
+    if (plan && workspaceStorage.getItem(TIMETABLE_PLAN_KEY) === null) { workspaceStorage.setItem(TIMETABLE_PLAN_KEY, JSON.stringify(plan.data)); added.timetable = 1; inserted.push(plan); }
+    if (completions && workspaceStorage.getItem(TIMETABLE_COMPLETION_KEY) === null) { workspaceStorage.setItem(TIMETABLE_COMPLETION_KEY, JSON.stringify(completions.data)); added.timetable_completions = 1; inserted.push(completions); }
+    for (const row of inserted) rememberCloudRevision(row);
     return { added, attachmentsDownloaded: preparedFiles.length };
 }

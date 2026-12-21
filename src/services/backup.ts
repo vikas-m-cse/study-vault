@@ -1,4 +1,4 @@
-import { isPortableWorkspaceKey, RETRY_QUEUE_KEY, sanitizeResourceForWorkspace, workspaceStorage } from "./workspaceScope";
+import { isPortableWorkspaceKey, RETRY_QUEUE_KEY, REVISION_KEY, sanitizeResourceForWorkspace, workspaceStorage } from "./workspaceScope";
 import {
   openStudyVaultDB,
   STORE_FILES,
@@ -150,6 +150,8 @@ export async function restoreStudyVaultBackup(file: File): Promise<void> {
   }
 
   const db = await openStudyVaultDB();
+  // Imported content has no verified cloud baseline.
+  workspaceStorage.removeItem(REVISION_KEY);
   const tx = db.transaction([...STORE_NAMES], "readwrite");
   const completed = transactionResult(tx);
   for (const name of STORE_NAMES) {

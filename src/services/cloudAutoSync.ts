@@ -2,7 +2,8 @@ import type { Resource } from "../types/resource";
 import type { Subject } from "../Subjects";
 import type { Note, Folder } from "../types/note";
 import { supabase } from "../lib/supabase";
-import { pushWorkspaceRecord, pushWorkspaceDeletion, type WorkspaceCollection } from "./cloudSync";
+import { pushWorkspaceRecord, pushWorkspaceDeletion, type WorkspaceCollection, type WorkspaceRecord } from "./cloudSync";
+import { CloudConflictError, knownCloudRevision, newMutation, type MutationPrecondition } from "./cloudRevision";
 import { uploadResourceAttachment } from "./attachmentSync";
 import { loadResources, loadSubjects } from "./storage";
 import { getAllFolders, getAllNotes } from "./noteStorage";
@@ -11,13 +12,15 @@ import { assertWorkspaceAccount, getWorkspaceAccountId, RETRY_QUEUE_KEY, workspa
 const TIMETABLE_PLAN_KEY = "studyvault-daily-timetable-v1";
 const TIMETABLE_COMPLETION_KEY = "studyvault-timetable-completions-v1";
 
-type PendingSync = {
+export type PendingSync = {
     userId: string;
     collection: WorkspaceCollection;
     recordId: string;
     deleted: boolean;
     queuedAt: string;
     operationId: string;
+    expectedRevision: number;
+    conflict?: { remote: WorkspaceRecord | null };
 };
 
 let flushInProgress = false;
@@ -35,7 +38,7 @@ function readQueue(): PendingSync[] {
             typeof item.recordId === "string" &&
             typeof item.deleted === "boolean" &&
             typeof item.queuedAt === "string" && typeof item.operationId === "string"
-        );
+        ).map(item => ({ ...item, expectedRevision: Number.isSafeInteger(item.expectedRevision) && item.expectedRevision >= 0 ? item.expectedRevision : 0 }));
     } catch {
         return [];
     }
@@ -60,9 +63,11 @@ function sameRecord(a: PendingSync, b: PendingSync): boolean {
 function enqueue(collection: WorkspaceCollection, recordId: string, deleted = false): PendingSync {
     const userId = getWorkspaceAccountId();
     if (!userId) throw new Error("Sign in before queuing cloud changes.");
+    const previous = readQueue().find(existing => existing.userId === userId && existing.collection === collection && existing.recordId === recordId);
     const item: PendingSync = {
         userId, collection, recordId, deleted, queuedAt: new Date().toISOString(),
-        operationId: crypto.randomUUID(),
+        ...newMutation(previous?.expectedRevision ?? knownCloudRevision(collection, recordId)),
+        ...(previous?.conflict ? { conflict: previous.conflict } : {}),
     };
     writeQueue([...readQueue().filter(existing => !sameRecord(item, existing)), item]);
     return item;
@@ -76,7 +81,7 @@ function removeIfCurrent(item: PendingSync): void {
     writeQueue(readQueue().filter(queued => !(sameRecord(item, queued) && queued.operationId === item.operationId)));
 }
 
-async function uploadResource(resource: Resource): Promise<void> {
+async function uploadResource(resource: Resource, precondition: MutationPrecondition): Promise<void> {
     const { file, ...metadata } = resource;
     const cloudFilePath = file
         ? await uploadResourceAttachment(resource.id, file)
@@ -84,22 +89,46 @@ async function uploadResource(resource: Resource): Promise<void> {
     await pushWorkspaceRecord("resources", resource.id, {
         ...metadata,
         ...(cloudFilePath ? { cloudFilePath } : {}),
-    });
+    }, precondition);
+}
+
+function markConflict(item: PendingSync, reason: unknown): void {
+    if (!(reason instanceof CloudConflictError)) return;
+    writeQueue(readQueue().map(queued => sameRecord(item, queued) ? { ...queued, conflict: { remote: reason.remote } } : queued));
+}
+
+export function getCloudConflicts(): PendingSync[] {
+    return readQueue().filter(item => item.userId === getWorkspaceAccountId() && item.conflict);
+}
+
+/** Explicitly retry against the exact cloud revision the user reviewed. */
+export async function keepLocalConflict(item: PendingSync): Promise<void> {
+    if (!item.conflict || !isCurrent(item) || item.userId !== getWorkspaceAccountId()) throw new Error("This conflict changed. Refresh and review it again.");
+    writeQueue(readQueue().map(queued => {
+        if (!sameRecord(item, queued) || queued.operationId !== item.operationId) return queued;
+        return { ...queued, ...newMutation(item.conflict?.remote?.revision ?? 0), conflict: undefined };
+    }));
+    await flushPendingCloudSync();
 }
 
 async function runOrQueue(
     collection: WorkspaceCollection,
     recordId: string,
-    action: () => Promise<void>,
+    action: (item: PendingSync) => Promise<void>,
     deleted = false
 ): Promise<void> {
     // Persist intent before attempting any network request. A newer local
     // mutation supersedes the same record's older queued operation.
     const item = enqueue(collection, recordId, deleted);
     await serialize(async () => {
-        if (!isCurrent(item)) return;
-        await action();
-        removeIfCurrent(item);
+        if (!isCurrent(item) || item.conflict) return;
+        try {
+            await action(item);
+            removeIfCurrent(item);
+        } catch (reason) {
+            markConflict(item, reason);
+            throw reason;
+        }
     });
 }
 
@@ -115,55 +144,55 @@ export async function syncSubjectChanges(current: Subject[], previous: Subject[]
     const changed = current.filter(item => JSON.stringify(item) !== JSON.stringify(previousById.get(String(item.id))));
     await Promise.all([
         ...changed.map((item) => runOrQueue("subjects", String(item.id),
-            () => pushWorkspaceRecord("subjects", String(item.id), item))),
+            (queued) => pushWorkspaceRecord("subjects", String(item.id), item, queued))),
         ...previous.filter((item) => !currentIds.has(String(item.id))).map((item) =>
             runOrQueue("subjects", String(item.id),
-                () => pushWorkspaceDeletion("subjects", String(item.id)), true)),
+                (queued) => pushWorkspaceDeletion("subjects", String(item.id), queued), true)),
     ]);
 }
 
 export async function syncResource(resource: Resource): Promise<void> {
     if (!supabase) return;
-    await runOrQueue("resources", resource.id, () => uploadResource(resource));
+    await runOrQueue("resources", resource.id, (queued) => uploadResource(resource, queued));
 }
 
 export async function syncResourceDeletion(id: string): Promise<void> {
     if (!supabase) return;
-    await runOrQueue("resources", id, () => pushWorkspaceDeletion("resources", id), true);
+    await runOrQueue("resources", id, (queued) => pushWorkspaceDeletion("resources", id, queued), true);
 }
 
 export async function syncNote(note: Note): Promise<void> {
     if (!supabase) return;
-    await runOrQueue("notes", note.id, () => pushWorkspaceRecord("notes", note.id, note));
+    await runOrQueue("notes", note.id, (queued) => pushWorkspaceRecord("notes", note.id, note, queued));
 }
 
 export async function syncNoteDeletion(id: string): Promise<void> {
     if (!supabase) return;
-    await runOrQueue("notes", id, () => pushWorkspaceDeletion("notes", id), true);
+    await runOrQueue("notes", id, (queued) => pushWorkspaceDeletion("notes", id, queued), true);
 }
 
 export async function syncFolder(folder: Folder): Promise<void> {
     if (!supabase) return;
-    await runOrQueue("folders", folder.id, () => pushWorkspaceRecord("folders", folder.id, folder));
+    await runOrQueue("folders", folder.id, (queued) => pushWorkspaceRecord("folders", folder.id, folder, queued));
 }
 
 export async function syncFolderDeletion(id: string): Promise<void> {
     if (!supabase) return;
-    await runOrQueue("folders", id, () => pushWorkspaceDeletion("folders", id), true);
+    await runOrQueue("folders", id, (queued) => pushWorkspaceDeletion("folders", id, queued), true);
 }
 
 export async function syncTimetable(plan: unknown, completions: unknown): Promise<void> {
     if (!supabase) return;
     await Promise.all([
-        runOrQueue("timetable", "plan", () => pushWorkspaceRecord("timetable", "plan", plan)),
+        runOrQueue("timetable", "plan", (queued) => pushWorkspaceRecord("timetable", "plan", plan, queued)),
         runOrQueue("timetable_completions", "by-date",
-            () => pushWorkspaceRecord("timetable_completions", "by-date", completions)),
+            (queued) => pushWorkspaceRecord("timetable_completions", "by-date", completions, queued)),
     ]);
 }
 
 async function retryOne(item: PendingSync): Promise<void> {
     if (item.deleted) {
-        await pushWorkspaceDeletion(item.collection, item.recordId);
+        await pushWorkspaceDeletion(item.collection, item.recordId, item);
         return;
     }
 
@@ -171,39 +200,41 @@ async function retryOne(item: PendingSync): Promise<void> {
         case "subjects": {
             const values = await loadSubjects();
             const value = values.find((entry) => String(entry.id) === item.recordId);
-            if (value) await pushWorkspaceRecord("subjects", item.recordId, value);
-            else await pushWorkspaceDeletion("subjects", item.recordId);
+            if (value) await pushWorkspaceRecord("subjects", item.recordId, value, item);
+            else throw new Error("Queued record is unavailable locally; deletion must be explicit.");
             return;
         }
         case "resources": {
             const values = await loadResources();
             const value = values.find((entry) => entry.id === item.recordId);
-            if (value) await uploadResource(value);
-            else await pushWorkspaceDeletion("resources", item.recordId);
+            if (value) await uploadResource(value, item);
+            else throw new Error("Queued record is unavailable locally; deletion must be explicit.");
             return;
         }
         case "notes": {
             const values = await getAllNotes();
             const value = values.find((entry) => entry.id === item.recordId);
-            if (value) await pushWorkspaceRecord("notes", item.recordId, value);
-            else await pushWorkspaceDeletion("notes", item.recordId);
+            if (value) await pushWorkspaceRecord("notes", item.recordId, value, item);
+            else throw new Error("Queued record is unavailable locally; deletion must be explicit.");
             return;
         }
         case "folders": {
             const values = await getAllFolders();
             const value = values.find((entry) => entry.id === item.recordId);
-            if (value) await pushWorkspaceRecord("folders", item.recordId, value);
-            else await pushWorkspaceDeletion("folders", item.recordId);
+            if (value) await pushWorkspaceRecord("folders", item.recordId, value, item);
+            else throw new Error("Queued record is unavailable locally; deletion must be explicit.");
             return;
         }
         case "timetable": {
             const raw = workspaceStorage.getItem(TIMETABLE_PLAN_KEY);
-            if (raw !== null) await pushWorkspaceRecord("timetable", "plan", JSON.parse(raw));
+            if (raw === null) throw new Error("Queued timetable data is unavailable locally.");
+            await pushWorkspaceRecord("timetable", "plan", JSON.parse(raw), item);
             return;
         }
         case "timetable_completions": {
             const raw = workspaceStorage.getItem(TIMETABLE_COMPLETION_KEY);
-            if (raw !== null) await pushWorkspaceRecord("timetable_completions", "by-date", JSON.parse(raw));
+            if (raw === null) throw new Error("Queued timetable data is unavailable locally.");
+            await pushWorkspaceRecord("timetable_completions", "by-date", JSON.parse(raw), item);
             return;
         }
     }
@@ -226,12 +257,13 @@ export async function flushPendingCloudSync(): Promise<{ synced: number; pending
             let synced = 0;
 
             for (const item of mine) {
-                if (!isCurrent(item)) continue;
+                if (!isCurrent(item) || item.conflict) continue;
                 try {
                     await retryOne(item);
                     removeIfCurrent(item);
                     synced += 1;
                 } catch (reason) {
+                    markConflict(item, reason);
                     console.warn("[StudyVault] Cloud retry remains pending:", item.collection, item.recordId, reason);
                 }
             }

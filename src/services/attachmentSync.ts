@@ -18,6 +18,11 @@ function safeFileName(name: string): string {
     return cleaned.slice(-120) || "attachment";
 }
 
+async function sha256(blob: Blob): Promise<string> {
+    const digest = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer());
+    return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
 /** Upload an attachment into the private bucket under the current user's UUID. */
 export async function uploadResourceAttachment(
     resourceId: string,
@@ -27,16 +32,23 @@ export async function uploadResourceAttachment(
     const userId = await requireUserId();
     if (!supabase) throw new CloudSyncError("Supabase is not configured.");
 
-    const path = `${userId}/${encodeURIComponent(resourceId)}/${safeFileName(file.name)}`;
+    const digest = await sha256(file);
+    const path = `${userId}/${encodeURIComponent(resourceId)}/${digest}/${safeFileName(file.name)}`;
     const { error } = await supabase.storage
         .from("studyvault-files")
         .upload(path, file, {
-            upsert: true,
+            upsert: false,
             contentType: file.type || "application/octet-stream",
             cacheControl: "3600",
         });
 
-    if (error) throw new CloudSyncError(`Could not upload attachment "${file.name}".`, { cause: error });
+    if (error) {
+        // A lost response or identical prior upload can be reused only after verification.
+        const { data: existing, error: downloadError } = await supabase.storage.from("studyvault-files").download(path);
+        if (downloadError || !existing || await sha256(existing) !== digest) {
+            throw new CloudSyncError(`Could not upload attachment "${file.name}".`, { cause: error });
+        }
+    }
     return path;
 }
 

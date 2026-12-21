@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Note } from "../types/note";
 import { bindWorkspaceAccount, RETRY_QUEUE_KEY, workspaceStorage } from "../services/workspaceScope";
-import { flushPendingCloudSync, syncNote, syncNoteDeletion } from "../services/cloudAutoSync";
+import { flushPendingCloudSync, getCloudConflicts, syncNote, syncNoteDeletion } from "../services/cloudAutoSync";
+
+import { CloudConflictError, rememberCloudRevision } from "../services/cloudRevision";
 
 const mocks = vi.hoisted(() => ({
     upsert: vi.fn(async () => undefined), remove: vi.fn(async () => undefined),
@@ -42,6 +44,20 @@ describe("durable account-bound cloud queue", () => {
         expect(queue()).toEqual([]);
         await flushPendingCloudSync();
         expect(mocks.remove).toHaveBeenCalledTimes(1);
+    });
+
+    it("captures a verified revision and pauses stale writes for explicit review", async () => {
+        const remote = { collection: "notes" as const, record_id: note.id, data: { title: "Remote" },
+            revision: 5, last_operation_id: null, updated_at: note.updatedAt, deleted_at: null };
+        rememberCloudRevision({ ...remote, revision: 4 });
+        mocks.upsert.mockRejectedValueOnce(new CloudConflictError(remote));
+        await expect(syncNote(note)).rejects.toThrow("cloud record changed");
+        expect(queue()[0]).toMatchObject({ expectedRevision: 4, conflict: { remote } });
+        expect(getCloudConflicts()).toHaveLength(1);
+        await flushPendingCloudSync();
+        await syncNote({ ...note, title: "New local edit" });
+        expect(mocks.upsert).toHaveBeenCalledTimes(1);
+        expect(getCloudConflicts()[0].expectedRevision).toBe(4);
     });
 
     it("refuses to flush a queue when authentication switched accounts", async () => {

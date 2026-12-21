@@ -20,6 +20,7 @@ import Progress from "./Progress";
 import DailyTimetable from "./DailyTimetable";
 import FocusCockpit from "./FocusCockpit";
 import BackupCenter from "./components/BackupCenter";
+import CloudConflictCenter from "./components/CloudConflictCenter";
 import StudyVaultToolbar from "./components/StudyVaultToolbar";
 import {
     isStorageAvailable,
@@ -144,6 +145,7 @@ function WorkspaceApp({ session }: { session: Session }) {
     const [migrationBusy, setMigrationBusy] = useState(false);
     const [migrationMessage, setMigrationMessage] = useState<string | null>(null);
     const [pendingCloudChanges, setPendingCloudChanges] = useState(0);
+    const [isConflictCenterOpen, setIsConflictCenterOpen] = useState(false);
     const [shouldPersistSubjects, setShouldPersistSubjects] = useState(false);
     const previousSubjectsRef = useRef<Subject[]>([]);
 
@@ -546,7 +548,7 @@ function WorkspaceApp({ session }: { session: Session }) {
                     <button type="button" onClick={handleSignOut}>Sign out</button>
                 </div>
                 {migrationMessage && <div className="storage-error-banner" role="status">{migrationMessage}</div>}
-                {pendingCloudChanges > 0 && <div className="storage-error-banner" role="status">Cloud backup has {pendingCloudChanges} change(s) waiting to sync. StudyVault will retry automatically.</div>}
+                {pendingCloudChanges > 0 && <div className="storage-error-banner" role="status">Cloud backup has {pendingCloudChanges} change(s) waiting to sync. Network errors retry automatically; conflicting versions need your review. <button type="button" onClick={() => setIsConflictCenterOpen(true)}>Review sync conflicts</button></div>}
                 <Topbar
                     onAddResource={handleAddResource}
                     onOpenBackup={() => setIsBackupOpen(true)}
@@ -639,6 +641,7 @@ function WorkspaceApp({ session }: { session: Session }) {
             )}
 
             {isBackupOpen && <BackupCenter onClose={() => setIsBackupOpen(false)} />}
+            {isConflictCenterOpen && <CloudConflictCenter onClose={() => setIsConflictCenterOpen(false)} />}
 
             <StudyVaultToolbar
                 activePage={activePage}

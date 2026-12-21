@@ -1,6 +1,7 @@
 import type { User } from "@supabase/supabase-js";
 import { supabase } from "../lib/supabase";
 import { assertWorkspaceAccount } from "./workspaceScope";
+import { CloudConflictError, newMutation, rememberCloudRevision, type MutationPrecondition } from "./cloudRevision";
 
 /**
  * Account-scoped cloud persistence.
@@ -22,6 +23,8 @@ export type WorkspaceRecord<T = unknown> = {
     data: T;
     updated_at: string;
     deleted_at: string | null;
+    revision: number;
+    last_operation_id: string | null;
 };
 
 export class CloudSyncError extends Error {
@@ -57,7 +60,7 @@ export async function pullWorkspaceCollection<T = unknown>(
 
     const { data, error } = await supabase
         .from("workspace_records")
-        .select("collection, record_id, data, updated_at, deleted_at")
+        .select("collection, record_id, data, updated_at, deleted_at, revision, last_operation_id")
         .eq("user_id", user.id)
         .eq("collection", collection)
         .order("updated_at", { ascending: true });
@@ -69,62 +72,44 @@ export async function pullWorkspaceCollection<T = unknown>(
     return (data ?? []) as WorkspaceRecord<T>[];
 }
 
-/**
- * Upload or update one record for the signed-in user.
- * The user_id is taken from the verified session, never from caller input.
- */
-export async function pushWorkspaceRecord<T>(
-    collection: WorkspaceCollection,
-    recordId: string,
-    value: T,
-    updatedAt = new Date().toISOString()
+/** Atomic compare-and-set; never fall back to an unversioned upsert. */
+async function mutate(
+    collection: WorkspaceCollection, recordId: string, value: unknown,
+    deleted: boolean, precondition: MutationPrecondition
 ): Promise<void> {
     if (!recordId.trim()) throw new CloudSyncError("A workspace record ID is required.");
     const user = await requireAuthenticatedUser();
     if (!supabase) throw new CloudSyncError("Supabase is not configured.");
-
-    const { error } = await supabase
-        .from("workspace_records")
-        .upsert({
-            user_id: user.id,
-            collection,
-            record_id: recordId,
-            data: value,
-            updated_at: updatedAt,
-            deleted_at: null,
-        }, {
-            onConflict: "user_id,collection,record_id",
-        });
-
-    if (error) {
-        throw new CloudSyncError(`Could not upload ${collection} record "${recordId}".`, { cause: error });
+    const { data, error } = await supabase.rpc("apply_workspace_mutation", {
+        p_account_id: user.id, p_collection: collection, p_record_id: recordId,
+        p_expected_revision: precondition.expectedRevision, p_data: value,
+        p_deleted: deleted, p_operation_id: precondition.operationId,
+    });
+    if (error) throw new CloudSyncError("Versioned cloud mutation unavailable; your changes remain local.", { cause: error });
+    const result = data as { status?: unknown; record?: WorkspaceRecord | null } | null;
+    const row = result?.record;
+    if (row && (row.collection !== collection || row.record_id !== recordId ||
+        !Number.isSafeInteger(row.revision) || row.revision < 1)) {
+        throw new CloudSyncError("Invalid workspace mutation response.");
     }
+    if (result?.status === "conflict" && row !== undefined) throw new CloudConflictError(row);
+    if (result?.status !== "applied" || !row || row.last_operation_id !== precondition.operationId ||
+        row.revision !== precondition.expectedRevision + 1 || Boolean(row.deleted_at) !== deleted) {
+        throw new CloudSyncError("Invalid workspace mutation response.");
+    }
+    rememberCloudRevision(row);
 }
 
-/** Write a tombstone so deletion can propagate to other devices. */
-export async function pushWorkspaceDeletion(
-    collection: WorkspaceCollection,
-    recordId: string,
-    deletedAt = new Date().toISOString()
+export async function pushWorkspaceRecord<T>(
+    collection: WorkspaceCollection, recordId: string, value: T,
+    precondition: MutationPrecondition = newMutation()
 ): Promise<void> {
-    if (!recordId.trim()) throw new CloudSyncError("A workspace record ID is required.");
-    const user = await requireAuthenticatedUser();
-    if (!supabase) throw new CloudSyncError("Supabase is not configured.");
+    await mutate(collection, recordId, value, false, precondition);
+}
 
-    const { error } = await supabase
-        .from("workspace_records")
-        .upsert({
-            user_id: user.id,
-            collection,
-            record_id: recordId,
-            data: {},
-            updated_at: deletedAt,
-            deleted_at: deletedAt,
-        }, {
-            onConflict: "user_id,collection,record_id",
-        });
-
-    if (error) {
-        throw new CloudSyncError(`Could not synchronize deletion of ${collection} record "${recordId}".`, { cause: error });
-    }
+export async function pushWorkspaceDeletion(
+    collection: WorkspaceCollection, recordId: string,
+    precondition: MutationPrecondition = newMutation()
+): Promise<void> {
+    await mutate(collection, recordId, {}, true, precondition);
 }

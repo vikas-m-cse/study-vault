@@ -5,14 +5,15 @@ import { downloadResourceAttachment, uploadResourceAttachment } from "../service
 
 const mocks = vi.hoisted(() => ({
     getUser: vi.fn(async () => ({ data: { user: { id: "student-B" } }, error: null })),
-    from: vi.fn(), storageFrom: vi.fn(),
+    from: vi.fn(), storageFrom: vi.fn(), rpc: vi.fn(),
 }));
-vi.mock("../lib/supabase", () => ({ supabase: { auth: { getUser: mocks.getUser }, from: mocks.from, storage: { from: mocks.storageFrom } } }));
+vi.mock("../lib/supabase", () => ({ supabase: { auth: { getUser: mocks.getUser }, from: mocks.from, rpc: mocks.rpc, storage: { from: mocks.storageFrom } } }));
 beforeEach(() => {
     bindWorkspaceAccount("student-A");
     mocks.getUser.mockResolvedValue({ data: { user: { id: "student-B" } }, error: null });
     mocks.from.mockClear();
     mocks.storageFrom.mockClear();
+    mocks.rpc.mockReset();
 });
 
 describe("cloud authorization is bound to the local workspace", () => {
@@ -20,6 +21,19 @@ describe("cloud authorization is bound to the local workspace", () => {
         await expect(pullWorkspaceCollection("notes")).rejects.toThrow("account changed");
         await expect(pushWorkspaceRecord("notes", "note", {})).rejects.toThrow("account changed");
         await expect(pushWorkspaceDeletion("notes", "note")).rejects.toThrow("account changed");
+        expect(mocks.from).not.toHaveBeenCalled();
+        expect(mocks.rpc).not.toHaveBeenCalled();
+    });
+
+    it("sends an account-bound CAS and fails closed if the RPC is unavailable", async () => {
+        mocks.getUser.mockResolvedValue({ data: { user: { id: "student-A" } }, error: null });
+        mocks.rpc.mockResolvedValue({ data: null, error: { message: "RPC missing" } });
+        const precondition = { expectedRevision: 4, operationId: "op" };
+        await expect(pushWorkspaceRecord("notes", "note", { title: "Local" }, precondition)).rejects.toThrow("remain local");
+        expect(mocks.rpc).toHaveBeenCalledWith("apply_workspace_mutation", {
+            p_account_id: "student-A", p_collection: "notes", p_record_id: "note",
+            p_expected_revision: 4, p_data: { title: "Local" }, p_deleted: false, p_operation_id: "op",
+        });
         expect(mocks.from).not.toHaveBeenCalled();
     });
 

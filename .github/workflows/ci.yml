@@ -33,3 +33,21 @@ jobs:
         run: npm test
       - name: Lint
         run: npm run lint
+
+  revision-protocol:
+    name: PostgreSQL revision protocol
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: test-only
+          POSTGRES_DB: studyvault_test
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Exercise schema, RLS, and revision preconditions
+        run: |
+          for sql in supabase/tests/workspace_revision_bootstrap.sql supabase/migrations/20261031000100_create_user_workspaces.sql supabase/pending-migrations/workspace_revision_protocol.sql supabase/tests/workspace_revision_protocol.sql; do
+            docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -d studyvault_test -v ON_ERROR_STOP=1 < "$sql" || exit 1
+          done

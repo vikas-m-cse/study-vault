@@ -5,6 +5,7 @@
 let accountId: string | null = null;
 const IS_TEST = import.meta.env.MODE === "test";
 export const LEGACY_DECISION_KEY = "studyvault-legacy-workspace-decision-v1";
+export const REVISION_KEY = "studyvault-cloud-revisions-v1";
 export const RETRY_QUEUE_KEY = "studyvault-cloud-sync-retry-v1";
 
 export function bindWorkspaceAccount(userId: string): void {
@@ -46,7 +47,7 @@ function scopedKey(key: string): string {
 }
 
 export function isPortableWorkspaceKey(key: string): boolean {
-    return key.startsWith("studyvault-") && key !== LEGACY_DECISION_KEY && key !== RETRY_QUEUE_KEY;
+    return key.startsWith("studyvault-") && key !== LEGACY_DECISION_KEY && key !== RETRY_QUEUE_KEY && key !== REVISION_KEY;
 }
 
 /** Only logical keys from the current account may be read, enumerated, or replaced. */
