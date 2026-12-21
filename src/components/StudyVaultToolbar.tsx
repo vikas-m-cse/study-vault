@@ -41,13 +41,15 @@ export default function StudyVaultToolbar({ activePage, onNavigate, onAddResourc
     const [position, setPosition] = useState<Position>(() => {
         try {
             const saved = workspaceStorage.getItem(STORAGE_KEY);
-            if (saved) return JSON.parse(saved) as Position;
+            if (saved) {const value=JSON.parse(saved) as Position;if(Number.isFinite(value.x)&&Number.isFinite(value.y))return clampPosition(value);}
         } catch { /* use the default position */ }
-        return { x: typeof window === "undefined" ? 24 : window.innerWidth - 78, y: 180 };
+        return clampPosition({x:window.innerWidth-78,y:180});
     });
     const [dragging, setDragging] = useState(false);
     const drag = useRef<{ pointerX: number; pointerY: number; x: number; y: number; moved: boolean } | null>(null);
     const suppressClick = useRef(false);
+    const handleRef=useRef<HTMLButtonElement>(null);
+    const close=()=>{setExpanded(false);handleRef.current?.focus();};
 
     useEffect(() => {
         const resize = () => setPosition((current) => clampPosition(current));
@@ -62,7 +64,7 @@ export default function StudyVaultToolbar({ activePage, onNavigate, onAddResourc
     const onPointerDown = (event: React.PointerEvent<HTMLButtonElement>) => {
         if (event.button !== 0) return;
         drag.current = { pointerX: event.clientX, pointerY: event.clientY, x: position.x, y: position.y, moved: false };
-        event.currentTarget.setPointerCapture(event.pointerId);
+        event.currentTarget.setPointerCapture?.(event.pointerId);
     };
 
     const onPointerMove = (event: React.PointerEvent<HTMLButtonElement>) => {
@@ -93,30 +95,31 @@ export default function StudyVaultToolbar({ activePage, onNavigate, onAddResourc
     };
 
     return (
-        <div className={`sv-floating-toolbar ${expanded ? "is-expanded" : ""} ${dragging ? "is-dragging" : ""}`} style={{ left: position.x, top: position.y }}>
+        <div className={`sv-floating-toolbar ${expanded ? "is-expanded" : ""} ${dragging ? "is-dragging" : ""}`} style={{ left: position.x, top: position.y }} onKeyDown={event=>{if(event.key==="Escape"&&expanded){event.preventDefault();event.stopPropagation();close();}}}>
             {expanded && (
-                <div className="sv-toolbar-panel" role="menu" aria-label="StudyVault quick access">
+                <div className="sv-toolbar-panel" role="region" aria-label="StudyVault quick access">
                     <div className="sv-toolbar-panel-head">
-                        <div><span>STUDYVAULT / TOOLS</span><strong>Quick tools</strong></div>
-                        <button type="button" className="sv-toolbar-close" onClick={() => setExpanded(false)} aria-label="Close quick access"><X size={16}/></button>
+                        <div><strong>Quick tools</strong></div>
+                        <button type="button" className="sv-toolbar-close" onClick={close} aria-label="Close quick access"><X size={16}/></button>
                     </div>
                     <div className="sv-toolbar-grid">
                         {shortcuts.map((item) => {
                             const Icon = item.icon;
                             const selected = item.page === activePage;
                             return (
-                                <button type="button" role="menuitem" key={item.label} className={`sv-toolbar-action ${selected ? "is-active" : ""}`} onClick={() => runShortcut(item)}>
+                                <button type="button" key={item.label} className={`sv-toolbar-action ${selected ? "is-active" : ""}`} onClick={() => runShortcut(item)}>
                                     <span><Icon size={17}/></span><div className="sv-toolbar-action-copy"><strong>{item.label}</strong><small>{item.detail}</small></div><ChevronRight size={13}/>
                                 </button>
                             );
                         })}
                     </div>
-                    <p className="sv-toolbar-hint">A small tool dock for your workflow. Drag the book grip to move it.</p>
+                    <p className="sv-toolbar-hint">Drag the handle or use its arrow keys to move the dock.</p>
                 </div>
             )}
             <button
                 type="button"
-                className="sv-toolbar-handle"
+                className="sv-toolbar-handle" ref={handleRef}
+                onKeyDown={event=>{const delta:Record<string,[number,number]>={ArrowLeft:[-24,0],ArrowRight:[24,0],ArrowUp:[0,-24],ArrowDown:[0,24]};const move=delta[event.key];if(move){event.preventDefault();setPosition(p=>clampPosition({x:p.x+move[0],y:p.y+move[1]}));}}}
                 aria-label={expanded ? "Close StudyVault quick access" : "Open StudyVault quick access; drag to move"}
                 aria-expanded={expanded}
                 title="StudyVault quick access · drag to move"

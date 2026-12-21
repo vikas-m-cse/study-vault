@@ -51,7 +51,6 @@ import {
 } from "./services/storage";
 import "./App.css";
 import "./premium-motion.css";
-import "./focus-cockpit.css";
 import { migrateLocalWorkspaceToCloud, mergeLocalWorkspaceMissingToCloud, type MigrationSummary } from "./services/localWorkspaceMigration";
 import {
     restoreCloudWorkspaceToLocal,
@@ -322,6 +321,7 @@ function WorkspaceApp({ session }: { session: Session }) {
             return ()=>window.clearTimeout(timer);
         }
     },[activePage]);
+    useEffect(()=>{document.documentElement.toggleAttribute("data-ws-reduce-motion",preferences.reduceMotion);return ()=>document.documentElement.removeAttribute("data-ws-reduce-motion");},[preferences.reduceMotion]);
     function changePreferences(next:WorkspacePreferences){
         try{saveWorkspacePreferences(next);setPreferences(next);}
         catch{setMigrationMessage("The appearance preference could not be saved. Previous settings remain unchanged.");}

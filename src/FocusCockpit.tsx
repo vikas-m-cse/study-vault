@@ -1,3 +1,4 @@
+import "./focus-cockpit.css";
 import { workspaceStorage } from "./services/workspaceScope";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";

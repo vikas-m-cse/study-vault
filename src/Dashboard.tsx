@@ -33,11 +33,11 @@ export default function Dashboard({resources,subjects,onAddResource,onOpenReview
         <div className="ws-home">
             <section className="ws-hero">
                 <div><div className="ws-date">{new Date().toLocaleDateString(undefined,{weekday:"long",month:"long",day:"numeric"})}</div><h1>Build knowledge that stays.</h1><p>Start with what needs your attention, then make room for the next thing you want to learn.</p>
-                    <div className="ws-hero-actions"><button type="button" className="ws-primary" onClick={()=>onOpenReview(review?.reviewIds.length?review.reviewIds:undefined)}><BrainCircuit size={19}/> Start review <ArrowRight size={17}/></button>{onOpenPlanner&&<button type="button" className="ws-secondary" onClick={onOpenPlanner}><CalendarDays size={18}/> Study plan</button>}</div>
+                    <div className="ws-hero-actions"><button type="button" className="ws-primary" onClick={()=>onOpenReview(review?.reviewIds.length?review.reviewIds:undefined)}><BrainCircuit size={19}/> {review?.reviewIds.length?"Review next "+review.reviewIds.length:"Start review"} <ArrowRight size={17}/></button>{onOpenPlanner&&<button type="button" className="ws-secondary" onClick={onOpenPlanner}><CalendarDays size={18}/> Study plan</button>}</div>
                 </div>
                 <div className="ws-today" aria-label="Review queue"><div className="ws-today-header"><span>Review queue</span><BrainCircuit size={19}/></div><div className="ws-today-number">{metric(due)}</div><p>{loading?"Checking your notes":due===null?"Review data unavailable":due===0?"No scheduled reviews need attention":"Concepts need your attention"}</p>
                     {review&&<div className="ws-queue-detail"><span>{review.overdue} overdue</span><span>{review.dueNow} due now</span><span>{review.unscheduled} unscheduled</span></div>}
-                    {first!==null&&first>0&&<button type="button" className="ws-link-button" onClick={()=>onOpenReview(review?.newIds)}>Start {first} new concepts <ChevronRight size={16}/></button>}
+                    {first!==null&&first>0&&<button type="button" className="ws-link-button" onClick={()=>onOpenReview(review?.newIds)}>Start {review?.newIds.length} new concepts <ChevronRight size={16}/></button>}
                 </div>
             </section>
             <section aria-labelledby="ws-actions-heading"><div className="ws-section-heading"><h2 id="ws-actions-heading">Make progress</h2>{onOpenProgress&&<button type="button" className="ws-link-button" onClick={onOpenProgress}>View analytics <ChevronRight size={16}/></button>}</div>

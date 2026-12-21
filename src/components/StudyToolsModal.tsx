@@ -396,7 +396,8 @@ export default function StudyToolsModal({ note, onClose }: StudyToolsModalProps)
   useEffect(() => {
     if (tool !== "flashcards") return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.code === "Space" && document.activeElement?.tagName !== "TEXTAREA") {
+      if(event.defaultPrevented||!dialogRef.current?.contains(document.activeElement)||document.activeElement?.closest("button,input,textarea,select,a,[contenteditable=true]"))return;
+      if (event.code === "Space") {
         event.preventDefault();
         if (!deckComplete) setFlashcardFlipped(value => !value);
       }
