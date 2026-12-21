@@ -84,7 +84,7 @@ export default function WorkspaceGate({ accountLabel, onSignOut, children }: Pro
                     <>
                         {summary && <div className="auth-notice">
                             <strong>{summary.records} saved records · {summary.settings} study settings</strong>
-                            <span>An older version stored material without account isolation. Only copy it if all that material belongs to you. The original is retained; nothing is uploaded by this recovery.</span>
+                            <span>An older version stored material without account isolation. Only copy it if all that material belongs to you. The original is retained; nothing is uploaded by this recovery. If you continue separately, this account will not offer that legacy import again.</span>
                         </div>}
                         {error && <p className="auth-error" role="alert">{error}</p>}
                         <div className="auth-form">
