@@ -74,3 +74,8 @@ Content-versioned review identity, explicit legacy recovery, directed note conne
 ### Document intelligence (implemented in cumulative draft)
 
 Local PDF.js reader, page-level annotations, revision-verified PDF search, quote-anchored references and passage-to-note/question learning workflows. See [design and limits](document-intelligence.md). OCR, complex-PDF browser acceptance, cross-device annotation sync and semantic retrieval remain separate work.
+
+
+### Source-grounded study assistant (cumulative draft)
+
+Private scoped lexical evidence retrieval, explicit approval of exact source snippets, guarded OpenAI Responses adapter, validated quotation provenance, conservative durable quotas, and reviewed draft note saving. External generation remains disabled until staged configuration and approval. See [design and rollout checklist](source-grounded-assistant.md). Evidence entailment evaluation, semantic retrieval, streaming, real-provider acceptance and representative student validation remain open.

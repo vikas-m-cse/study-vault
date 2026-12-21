@@ -14,7 +14,7 @@ function frequencies(value:string){const map=new Map<string,number>();for(const 
 export function availableSources(notes:Note[],resources:Resource[],verified:PdfIndex[]):LocalSource[]{
     const indexed=new Map(verified.map(i=>[i.id,i]));
     return [
-        ...notes.filter(n=>n.status==="active"&&n.plainText.trim().length>=6).map(n=>({kind:"note" as const,key:"note:"+n.id,title:n.title,subjectId:n.subjectId,note:n})),
+        ...notes.filter(n=>n.status==="active"&&!n.tags.includes("ai-assisted")&&n.plainText.trim().length>=6).map(n=>({kind:"note" as const,key:"note:"+n.id,title:n.title,subjectId:n.subjectId,note:n})),
         ...resources.flatMap(r=>{const index=indexed.get(r.id);return index&&index.pages.some(p=>p.text.trim().length>=6)?[{kind:"pdf" as const,key:"pdf:"+r.id,title:r.title,subjectId:r.subjectId,resource:r,index}]:[];}),
     ].sort((a,b)=>a.title.localeCompare(b.title)||a.key.localeCompare(b.key));
 }

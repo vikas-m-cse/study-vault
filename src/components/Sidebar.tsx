@@ -12,6 +12,7 @@ import {
     ClipboardList,
     Network,
     FileSearch,
+    Sparkles,
     Timer,
     Settings,
     Library,
@@ -42,6 +43,10 @@ const navigationItems = [
     {
         label: "Notes",
         icon: FileText,
+    },
+    {
+        label: "Study Assistant",
+        icon: Sparkles,
     },
     {
         label: "Knowledge",

@@ -1,7 +1,7 @@
 import { workspaceStorage } from "../services/workspaceScope";
 import { useEffect, useRef, useState } from "react";
 import {
-    BookOpen, CalendarDays, FilePlus2, Grip, Search, Timer, X, ChevronRight, StickyNote,
+    BookOpen, CalendarDays, FilePlus2, Grip, Search, Timer, X, ChevronRight, StickyNote, Sparkles,
 } from "lucide-react";
 import "./studyvault-toolbar.css";
 
@@ -18,6 +18,7 @@ const STORAGE_KEY = "studyvault-floating-toolbar-position-v1";
 const shortcuts = [
     { label: "Search anything", icon: Search, action: "search", detail: "Find notes, resources and subjects" },
     { label: "Add a resource", icon: FilePlus2, action: "add", detail: "Save a file or Drive link" },
+    { label: "Study assistant", icon: Sparkles, page: "Study Assistant", detail: "Find evidence and create reviewed study drafts" },
     { label: "Knowledge map", icon: BookOpen, page: "Knowledge", detail: "Explore linked notes and source passages" },
     { label: "Open notes", icon: StickyNote, page: "Notes", detail: "Return to your writing" },
     { label: "Start a focus session", icon: Timer, page: "Focus Cockpit", detail: "Get into deep work" },

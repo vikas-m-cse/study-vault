@@ -29,6 +29,7 @@ import Knowledge from "./Knowledge";
 import type { PdfFocus, PdfSourceRef } from "./types/document";
 import { isPdfResource } from "./services/documentCore";
 const Documents=lazy(()=>import("./Documents"));
+const StudyAssistant=lazy(()=>import("./StudyAssistant"));
 import FocusCockpit from "./FocusCockpit";
 import BackupCenter from "./components/BackupCenter";
 import CloudConflictCenter from "./components/CloudConflictCenter";
@@ -627,6 +628,8 @@ function WorkspaceApp({ session }: { session: Session }) {
                         <ExamPrep subjects={subjects} resources={resources} focusSubjectId={examFocus?.subjectId??null} focusTopicId={examFocus?.topicId??null} onOpenNote={(id)=>{setNotesTarget({noteId:id});navigate("Notes");}} onOpenResource={openMaterial} onOpenDocumentSource={openDocumentSource} onOpenPlanner={()=>navigate("Study Planner")}/>
                     ) : activePage === "Documents" ? (
                         <Suspense fallback={<p role="status">Loading document reader…</p>}><Documents key={JSON.stringify(documentFocus)} resources={resources} subjects={subjects} focus={documentFocus} onOpenNote={id=>{setNotesTarget({noteId:id});navigate("Notes");}} onOpenExam={()=>navigate("Exam Prep")} onOpenResources={()=>navigate("My Resources")}/></Suspense>
+                    ) : activePage === "Study Assistant" ? (
+                        <Suspense fallback={<p role="status">Loading study assistant…</p>}><StudyAssistant resources={resources} subjects={subjects} onOpenNote={id=>{setNotesTarget({noteId:id});navigate("Notes");}} onOpenDocument={openDocumentSource} onOpenDocuments={()=>navigate("Documents")}/></Suspense>
                     ) : activePage === "Knowledge" ? (
                         <Knowledge subjects={subjects} focusNoteId={knowledgeFocus} onOpenNote={id=>{setNotesTarget({noteId:id});navigate("Notes");}} onOpenReview={id=>{setPlannedReviewIds(null);setReviewNoteId(id);navigate("Review");}}/>
                     ) : activePage === "Subjects" ? (

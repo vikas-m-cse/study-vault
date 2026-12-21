@@ -121,3 +121,8 @@ Versioned source identities prevent moved/edited note sections from inheriting u
 ### Document intelligence
 
 Read PDFs inside StudyVault, bookmark pages, capture highlighted source passages, search verified page text, and turn them into source-linked notes or written recall questions. Exact file fingerprints prevent citations and highlights from attaching to a changed document. See [document intelligence design, limits and privacy](docs/document-intelligence.md).
+
+
+### Source-grounded Study Assistant
+
+Pick local notes and indexed PDFs, find bounded passages, inspect exact source evidence, and optionally request a source-checked explanation, revision outline or written practice draft. External generation is disabled by default and requires a staged server bridge, configured secrets/budget and explicit consent per request. See [design, limitations and rollout checklist](docs/source-grounded-assistant.md).

@@ -9,6 +9,7 @@ const model=Deno.env.get("STUDY_AI_MODEL")??"";
 const allowedOrigins=(Deno.env.get("STUDY_AI_ALLOWED_ORIGINS")??"").split(",").map(s=>s.trim()).filter(Boolean).filter(s=>{
     try{const u=new URL(s);return u.origin===s&&(u.protocol==="https:"||(u.protocol==="http:"&&["localhost","127.0.0.1"].includes(u.hostname)));}catch{return false;}
 });
+const betaUsers=(Deno.env.get("STUDY_AI_ALLOWED_USER_IDS")??"").split(",").map(s=>s.trim().toLowerCase()).filter(Boolean);
 const enabled=Deno.env.get("STUDY_AI_ENABLED")==="true"&&Boolean(base&&anon&&service&&key&&model&&allowedOrigins.length);
 const timeout=(ms:number)=>AbortSignal.timeout(ms);
 async function authenticate(token:string):Promise<string|null>{
@@ -17,6 +18,7 @@ async function authenticate(token:string):Promise<string|null>{
     if(!response.ok)throw new Error("Authentication unavailable.");
     const user:unknown=await response.json();
     if(!user||typeof user!=="object"||!("id" in user)||typeof user.id!=="string"||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(user.id)||("is_anonymous" in user&&user.is_anonymous===true))return null;
+    if(betaUsers.length&&!betaUsers.includes(user.id.toLowerCase()))return null;
     return user.id;
 }
 async function reserve(userId:string):Promise<boolean>{
