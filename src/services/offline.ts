@@ -39,7 +39,7 @@ export function prepareDocumentAssets(onProgress:(done:number,total:number)=>voi
     const channel=new MessageChannel();
     return new Promise((resolve,reject)=>{
         let timer:number;
-        function finish(error?:Error){window.clearTimeout(timer);channel.port1.close();error?reject(error):resolve();}
+        function finish(error?:Error){window.clearTimeout(timer);channel.port1.close();if(error)reject(error);else resolve();}
         function arm(){window.clearTimeout(timer);timer=window.setTimeout(()=>finish(new Error("Document preparation timed out. Try again when connected.")),60_000);}
         channel.port1.onmessage=({data})=>{
             if(data?.type==="progress"){onProgress(data.done,data.total);arm();}
