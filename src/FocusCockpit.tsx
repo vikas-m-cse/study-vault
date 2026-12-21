@@ -46,6 +46,7 @@ export default function FocusCockpit({ subjects, onOpenReview, isActive = true }
   const [session, setSession] = useState<Persisted>(readState);
   const [history, setHistory] = useState<SavedRun[]>(readHistory);
   const [now, setNow] = useState(() => Date.now());
+  useEffect(()=>{window.dispatchEvent(new CustomEvent("studyvault:focus-updated"));},[history]);
   // Keep each hook declaration on its own physical line for TypeScript parsing.
   const [savedNotice, setSavedNotice] = useState(false);
   const [phoneAway, setPhoneAway] = useState(false);

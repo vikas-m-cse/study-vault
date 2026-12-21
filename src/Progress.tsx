@@ -1,225 +1,91 @@
-import { readReviewSchedules } from "./services/conceptRecovery";
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
-import {
-  Activity, ArrowRight, BookOpen, CheckCircle2, Clock3, Flame,
-  Gauge, NotebookPen, RefreshCw, Sparkles, Target,
-} from "lucide-react";
-import { getAllNotes } from "./services/noteStorage";
-import type { Note } from "./types/note";
-import { buildReviewConcepts, isReviewDue } from "./services/reviewSession";
+import { useEffect, useMemo, useState } from "react";
+import { ArrowRight, BarChart3, BookOpen, CalendarDays, CheckCircle2, Clock3, RefreshCw, Target, Download, BrainCircuit } from "lucide-react";
 import type { Subject } from "./Subjects";
-import {
-  getLearningEvents, getMastery, masteryPercent,
-  type LearningEvent,
-} from "./services/learningCore";
+import { analyze, MIN_CALIBRATION, type AnalyticsResult, type Calibration, type DailyEvidence, type Period, type Scope, type ReviewStatus } from "./services/analyticsCore";
+import { loadAnalyticsSnapshot, type AnalyticsSnapshot } from "./services/analyticsStorage";
+import "./analytics.css";
 
-type ReviewEntry = {
-  level?: number;
-  nextReviewAt?: number;
-  lastReviewedAt?: number;
-  streak?: number;
-  attempts?: number;
-};
-
-type ProgressProps = { subjects: Subject[]; onOpenReview: () => void };
-
-function readReviewState(): Record<string, ReviewEntry> {
-  try { return readReviewSchedules(); } catch { return {}; }
+type Props={subjects:Subject[];onOpenReview:(ids?:string[])=>void;onOpenExamTopic?:(subjectId:number,topicId:string)=>void;onOpenPlanner?:()=>void;onOpenFocus?:()=>void;onOpenNotes?:()=>void};
+const formatPercent=(value:number|null|undefined)=>value===null||value===undefined?"—":value+"%";
+const minutes=(value:number|null|undefined)=>{if(value===null||value===undefined)return "—";const rounded=Math.round(value);return rounded>=60?Math.floor(rounded/60)+"h "+(rounded%60)+"m":rounded+"m";};
+const shortDate=(value:string)=>new Date(value+"T12:00:00").toLocaleDateString(undefined,{month:"short",day:"numeric"});
+const statusLabels:Record<ReviewStatus,string>={"overdue":"Overdue","due-now":"Due now","later-today":"Later today",upcoming:"Upcoming",unscheduled:"Rating but no schedule",new:"No review recorded"};
+type Metric="reviews"|"mcqResponses"|"manualMinutes"|"focusSeconds";
+const metrics:{id:Metric;label:string;unit:string}[]=[{id:"reviews",label:"Recall ratings",unit:"ratings"},{id:"mcqResponses",label:"MCQ responses",unit:"answers"},{id:"manualMinutes",label:"Planner logs",unit:"minutes"},{id:"focusSeconds",label:"Focus timer",unit:"minutes"}];
+function available(report:AnalyticsResult,metric:Metric){return metric==="reviews"?report.reviewActivityAvailable:metric==="mcqResponses"?report.exam!==null:metric==="manualMinutes"?report.pacing!==null:report.focusSeconds!==null;}
+function dailyValue(day:DailyEvidence,metric:Metric){return metric==="focusSeconds"?Math.round(day.focusSeconds/60*10)/10:day[metric];}
+function MetricCard({icon,label,value,detail}:{icon:React.ReactNode;label:string;value:string|number;detail:string}){return <article className="la-card la-metric"><div className="la-metric-label">{icon}<span>{label}</span></div><strong>{value}</strong><p>{detail}</p></article>;}
+function CalibrationPanel({title,description,value}:{title:string;description:string;value:Calibration|null}){
+    return <article className="la-card la-calibration"><div><h3>{title}</h3><p className="la-muted">{description}</p></div>
+        {value===null?<p className="la-muted">Evidence unavailable.</p>:<><div className="la-row"><span className="la-muted">{value.count} paired judgments</span><span className="la-caption">{value.count<MIN_CALIBRATION?"Small sample":value.bias===0?"Average judgments match":value.bias!>0?"Confidence above outcome":"Confidence below outcome"}</span></div>
+        {value.bias===null?<p className="la-muted">Record at least {MIN_CALIBRATION} optional confidence judgments before feedback to compare them with outcomes.</p>:<><strong className="la-large">{value.bias>0?"+":""}{value.bias} pp <small>average gap</small></strong>
+            <div className="la-compare"><span>Confidence <b>{value.confidence}%</b></span><div className="la-track"><i style={{width:value.confidence+"%"}}/></div><span>Outcome <b>{value.performance}%</b></span><div className="la-track outcome"><i style={{width:value.performance+"%"}}/></div></div>
+            <p className="la-muted">Average absolute difference: {value.meanAbsoluteGap} pp. This is a descriptive comparison, not a prediction.</p>
+            <div className="la-table-wrap"><table className="la-table"><thead><tr><th>Confidence band</th><th>n</th><th>Outcome</th></tr></thead><tbody>{value.bands.map(b=><tr key={b.label}><td>{b.label}</td><td>{b.count}</td><td>{formatPercent(b.performance)}</td></tr>)}</tbody></table></div>
+            <p className="la-muted">Bands need at least 3 judgments.</p></>}
+        {value.highConfidenceMisses>0&&<p className="la-notice">{value.highConfidenceMisses} confident ({">="}75%) {value.highConfidenceMisses===1?"miss or partial answer":"misses or partial answers"}. Revisit the explanation instead of relying on familiarity.</p>}</>}
+    </article>;
 }
-
-function plainText(note: Note): string {
-  return note.plainText?.trim() ?? "";
+function ActivityChart({report,metric,onMetric}:{report:AnalyticsResult;metric:Metric;onMetric:(metric:Metric)=>void}){
+    const selected=metrics.find(m=>m.id===metric)!;
+    const values=report.daily.map(d=>dailyValue(d,metric)),max=Math.max(1,...values),total=values.reduce((n,v)=>n+v,0),availableMetric=available(report,metric);
+    return <section className="la-card la-activity"><div className="la-row"><div><h2>Study activity</h2><p className="la-muted">Daily counts, not a productivity score.</p></div><label className="la-field"><span>Chart</span><select aria-label="Activity chart metric" value={metric} onChange={e=>onMetric(e.target.value as Metric)}>{metrics.map(m=><option key={m.id} value={m.id}>{m.label}{available(report,m.id)?"":" (unavailable)"}</option>)}</select></label></div>
+        {availableMetric?<><div className="la-chart-head"><strong>{Math.round(total*10)/10} <small>{selected.unit}</small></strong><span className="la-muted">{shortDate(report.start)} – {shortDate(report.today)}</span></div><div className="la-chart-scroll"><div className="la-chart" style={{minWidth:report.daily.length>30?report.daily.length*9:0}} role="img" aria-label={"Daily "+selected.label+", "+Math.round(total*10)/10+" "+selected.unit+" in selected period; exact values in table"}>{report.daily.map((d,i)=><div className="la-bar-column" key={d.date} title={d.date+": "+values[i]+" "+selected.unit}><div className="la-bar" style={{height:values[i]?Math.max(3,values[i]/max*100)+"%":"2px"}}/><span>{report.daily.length<=7||i===0||i===report.daily.length-1||i%Math.ceil(report.daily.length/6)===0?shortDate(d.date):""}</span></div>)}</div></div></>:<p className="la-empty">This measure is unavailable for the selected scope. Focus history is recorded separately for all subjects.</p>}
+        <details className="la-details"><summary>View exact daily values</summary><div className="la-table-wrap"><table className="la-table"><thead><tr><th>Date</th><th>Recall</th><th>MCQs</th><th>Planner min</th><th>Focus min</th></tr></thead><tbody>{report.daily.map(d=><tr key={d.date}><td>{d.date}</td>{metrics.map(m=><td key={m.id}>{available(report,m.id)?dailyValue(d,m.id):"—"}</td>)}</tr>)}</tbody></table></div></details>
+    </section>;
 }
-
-function percent(value: number, total: number): number {
-  return total > 0 ? Math.round((value / total) * 100) : 0;
+function exportActivity(report:AnalyticsResult){
+    const lines=["date,recall_ratings,current_mcq_responses,planner_logged_minutes,focus_seconds",...report.daily.map(d=>[d.date,report.reviewActivityAvailable?d.reviews:"",report.exam?d.mcqResponses:"",report.pacing?d.manualMinutes:"",report.focusSeconds!==null?d.focusSeconds:""].join(","))];
+    const url=URL.createObjectURL(new Blob([lines.join("\n")+"\n"],{type:"text/csv;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download="studyvault-activity-"+report.start+"-"+report.today+".csv";a.click();window.setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
-
-function ProgressRing({ value }: { value: number }) {
-  const safe = Math.max(0, Math.min(100, value));
-  return (
-    <div className="progress-ring" style={{ "--progress-value": safe } as CSSProperties} role="img" aria-label={`${safe}% of concepts reviewed`}>
-      <div className="progress-ring-inner">
-        <strong>{safe}%</strong>
-        <span>reviewed</span>
-      </div>
-    </div>
-  );
-}
-
-export default function Progress({ subjects, onOpenReview }: ProgressProps) {
-  const [notes, setNotes] = useState<Note[]>([]);
-  const [reviewState, setReviewState] = useState<Record<string, ReviewEntry>>(() => readReviewState());
-  const [events, setEvents] = useState<LearningEvent[]>(() => getLearningEvents());
-  const [isLoading, setIsLoading] = useState(true);
-  const [now, setNow] = useState(() => Date.now());
-
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
-    return () => window.clearInterval(timer);
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    getAllNotes()
-      .then((loaded) => { if (!cancelled) setNotes(loaded.filter((note) => note.status === "active")); })
-      .catch(() => { if (!cancelled) setNotes([]); })
-      .finally(() => { if (!cancelled) setIsLoading(false); });
-    return () => { cancelled = true; };
-  }, []);
-
-  useEffect(() => {
-    const refresh = () => {
-      setReviewState(readReviewState());
-      setEvents(getLearningEvents());
-    };
-    window.addEventListener("focus", refresh);
-    window.addEventListener("storage", refresh);
-    window.addEventListener("studyvault:learning-updated", refresh);
-    return () => {
-      window.removeEventListener("focus", refresh);
-      window.removeEventListener("storage", refresh);
-      window.removeEventListener("studyvault:learning-updated", refresh);
-    };
-  }, []);
-
-  const concepts = useMemo(() => notes.flatMap((note) => buildReviewConcepts(note).map(({ id }) => ({ id, note }))), [notes]);
-  const reviewedIds = useMemo(() => new Set(concepts.filter(({ id }) => Boolean(reviewState[id]?.lastReviewedAt)).map(({ id }) => id)), [concepts, reviewState]);
-  const reviewedCount = reviewedIds.size;
-  const totalConcepts = concepts.length;
-  const reviewPercent = percent(reviewedCount, totalConcepts);
-  const dueCount = concepts.filter(({ id }) => {
-    return isReviewDue(reviewState[id], now);
-  }).length;
-  const totalAttempts = Object.values(reviewState).reduce((sum, item) => sum + (item.attempts ?? 0), 0);
-  const notesWithContent = notes.filter((note) => plainText(note).length > 0).length;
-  const mastery = getMastery();
-  const masteredConcepts = concepts.filter(({ id }) => masteryPercent(mastery[id]) >= 70).length;
-  const outcomeTotals = events.reduce((totals, event) => {
-    totals[event.outcome] += 1;
-    return totals;
-  }, { correct: 0, partial: 0, incorrect: 0 });
-  const scoredEvents = outcomeTotals.correct + outcomeTotals.partial + outcomeTotals.incorrect;
-  const performance = scoredEvents ? Math.round(((outcomeTotals.correct + outcomeTotals.partial * 0.5) / scoredEvents) * 100) : null;
-  const recentEvents = events.filter((event) => event.at >= now - 7 * 24 * 60 * 60 * 1000).length;
-
-  const subjectProgress = subjects.map((subject) => {
-    const subjectNotes = notes.filter((note) => note.subjectId === subject.id);
-    const subjectConcepts = concepts.filter(({ note }) => note.subjectId === subject.id);
-    const reviewed = subjectConcepts.filter(({ id }) => reviewState[id]?.lastReviewedAt).length;
-    return {
-      id: subject.id,
-      name: subject.name,
-      noteCount: subjectNotes.length,
-      concepts: subjectConcepts.length,
-      reviewed,
-      value: percent(reviewed, subjectConcepts.length),
-    };
-  }).filter((subject) => subject.noteCount > 0 || subject.concepts > 0);
-
-  const feedback = scoredEvents === 0
-    ? "Your feedback summary will appear after your first review session. Start with one note and test what you can recall."
-    : performance !== null && performance >= 80
-      ? "Your recent recall is strong. Keep spaced reviews on schedule and revisit difficult concepts so progress remains durable."
-      : performance !== null && performance >= 55
-        ? "You're building recall, with some gaps still showing. Revisit partial answers and practise explaining concepts without looking."
-        : "Treat missed and partial answers as a useful map. Short, frequent recall sessions will help you identify and strengthen weak areas.";
-
-  if (isLoading) {
-    return <div className="progress-page"><div className="progress-card"><p>Gathering your learning activity…</p></div></div>;
-  }
-
-  return (
-    <div className="progress-page">
-      <header className="progress-header">
-        <div>
-          <span className="progress-eyebrow">STUDYVAULT / PROGRESS</span>
-          <h1>See how far <em>you've come.</em></h1>
-          <p>A clear view of what you've studied, what you've reviewed, and what needs attention next.</p>
+export default function Progress({subjects,onOpenReview,onOpenExamTopic,onOpenPlanner,onOpenFocus,onOpenNotes}:Props){
+    const [period,setPeriod]=useState<Period>(30),[scope,setScope]=useState<Scope>("all"),[metric,setMetric]=useState<Metric>("reviews");
+    const [version,setVersion]=useState(0),[now,setNow]=useState(Date.now),[snapshot,setSnapshot]=useState<{value:AnalyticsSnapshot;version:number}|null>(null);
+    const [issue,setIssue]=useState("");
+    useEffect(()=>{const refresh=()=>{setVersion(v=>v+1);setNow(Date.now());};const timer=window.setInterval(()=>setNow(Date.now()),60_000);for(const event of ["focus","storage","studyvault:learning-updated","studyvault:focus-updated"])window.addEventListener(event,refresh);return()=>{window.clearInterval(timer);for(const event of ["focus","storage","studyvault:learning-updated","studyvault:focus-updated"])window.removeEventListener(event,refresh);};},[]);
+    useEffect(()=>{let live=true;void loadAnalyticsSnapshot().then(value=>{if(live){setSnapshot({value,version});setIssue("");}}).catch(()=>{if(live)setIssue("Learning evidence could not be loaded. Refresh to retry.");});return()=>{live=false;};},[version]);
+    const report=useMemo(()=>snapshot?analyze({...snapshot.value,now,period,scope}):null,[snapshot,now,period,scope]);
+    const refresh=()=>{setVersion(v=>v+1);setNow(Date.now());};
+    const subjectName=(id:number|undefined)=>id===undefined?"Unassigned notes":subjects.find(s=>s.id===id)?.name??"Unavailable subject";
+    const priorities=report?.exam?.topics.filter(t=>t.retry||t.untested||t.ungraded||t.highConfidenceMisses)??[];
+    const relevantTopic=priorities[0];
+    const subjectRows=useMemo(()=>{
+        if(!report)return [];
+        const map=new Map<number|undefined,{total:number;reviewed:number;due:number;questions:number;answered:number;correct:number;retries:number}>();
+        function row(id:number|undefined){const value=map.get(id)??{total:0,reviewed:0,due:0,questions:0,answered:0,correct:0,retries:0};map.set(id,value);return value;}
+        for(const e of report.review?.entries??[]){const t=row(e.concept.subjectId);t.total++;if(e.status!=="new")t.reviewed++;if(e.status==="overdue"||e.status==="due-now")t.due++;}
+        for(const topic of report.exam?.topics??[]){const t=row(topic.subjectId);t.questions+=topic.total;t.answered+=topic.objectiveAnswered;t.correct+=topic.objectiveCorrect;t.retries+=topic.retry;}
+        return [...map].map(([id,value])=>({id,...value})).sort((a,b)=>b.due-a.due||b.retries-a.retries||String(a.id).localeCompare(String(b.id)));
+    },[report]);
+    return <main className="la-page">
+        <header className="la-header"><div><h1>Learning analytics</h1><p>Understand what you can recall, where your confidence differs from the evidence, and what to study next.</p></div><div className="la-actions"><button type="button" className="la-button" onClick={refresh}><RefreshCw size={15}/> Refresh</button>{report&&<button className="la-button" type="button" onClick={()=>exportActivity(report)}><Download size={15}/> Export activity</button>}</div></header>
+        <div className="la-filter"><label className="la-field"><span>Time period</span><select value={period} onChange={e=>setPeriod(Number(e.target.value) as Period)}><option value={7}>Last 7 days</option><option value={30}>Last 30 days</option><option value={90}>Last 90 days</option></select></label><label className="la-field"><span>Subject</span><select value={scope} onChange={e=>setScope(e.target.value==="all"||e.target.value==="unassigned"?e.target.value:Number(e.target.value))}><option value="all">All subjects</option>{subjects.map(s=><option value={s.id} key={s.id}>{s.name}</option>)}<option value="unassigned">Unassigned notes</option></select></label>{snapshot?.version!==version&&<p role="status" className="la-muted">Refreshing local evidence…</p>}</div>
+        {issue&&<p role="alert" className="la-notice">{issue}</p>}{snapshot?.value.issues.map((message,i)=><p role="alert" className="la-notice" key={i}>{message}</p>)}
+        {!report?<section className="la-card"><p role="status">Gathering your saved learning activity…</p></section>:<>
+        <section className="la-metrics" aria-label="Learning overview">
+            <MetricCard icon={<Clock3 size={18}/>} label="Review due now" value={report.review?report.review.overdue+report.review.dueNow:"—"} detail={report.review?report.review.overdue+" overdue · "+report.review.laterToday+" later today":"Schedule evidence unavailable"}/>
+            <MetricCard icon={<BrainCircuit size={18}/>} label="Delayed retrieval (24h+)" value={formatPercent(report.delayed?.score)} detail={report.delayed?report.delayed.count+" self-rated attempts across "+report.delayed.conceptCount+" concepts":"Review outcomes unavailable"}/>
+            <MetricCard icon={<Target size={18}/>} label="MCQ accuracy" value={formatPercent(report.exam?.accuracy)} detail={report.exam?report.exam.objectiveCorrect+"/"+report.exam.objectiveAnswered+" latest answered current questions in period":"Exam evidence unavailable"}/>
+            <MetricCard icon={<CalendarDays size={18}/>} label="Planner time logged" value={minutes(report.pacing?.manualMinutes)} detail={report.pacing?report.pacing.targetDays+" prior days with saved targets":"Planner evidence unavailable"}/>
+        </section>
+        <section className="la-card la-next"><div className="la-row"><div><h2>What to do next</h2><p className="la-muted">Actions come from your current source versions and recorded difficulties.</p></div><CheckCircle2 size={22}/></div><div className="la-next-grid">
+            {report.review?.reviewIds.length?<article><span className="la-icon"><Clock3 size={19}/></span><div><h3>Review {report.review.reviewIds.length} scheduled or unscheduled concepts</h3><p>Overdue items first, then recent misses. Does not fill the queue with new material.</p></div><button type="button" className="la-primary" onClick={()=>onOpenReview(report.review!.reviewIds)}>Start targeted review <ArrowRight size={14}/></button></article>:<article><span className="la-icon"><CheckCircle2 size={19}/></span><div><h3>{report.review?"No reviews due now":"Check review evidence"}</h3><p>{report.review?"Follow your next scheduled retrieval time.":"Open Review to inspect the queue."}</p></div><button type="button" className="la-button" onClick={()=>onOpenReview()}>Open Review <ArrowRight size={14}/></button></article>}
+            {relevantTopic?<article><span className="la-icon"><Target size={19}/></span><div><h3>{relevantTopic.name}</h3><p>{subjectName(relevantTopic.subjectId)} · {relevantTopic.retry} retry · {relevantTopic.untested} untested{relevantTopic.highConfidenceMisses?" · "+relevantTopic.highConfidenceMisses+" confident misses":""}</p></div><button className="la-primary" type="button" disabled={!onOpenExamTopic} onClick={()=>onOpenExamTopic?.(relevantTopic.subjectId,relevantTopic.id)}>Practice topic <ArrowRight size={14}/></button></article>:<article><span className="la-icon"><CalendarDays size={19}/></span><div><h3>Check your plan</h3><p>Adjust exam goals and available time rather than chasing a guessed readiness score.</p></div><button type="button" className="la-button" disabled={!onOpenPlanner} onClick={onOpenPlanner}>Open planner <ArrowRight size={14}/></button></article>}
+            {report.review?.newIds.length?<article><span className="la-icon"><BookOpen size={19}/></span><div><h3>Begin {report.review.newIds.length} new concepts</h3><p>Build a first recall attempt from active notes without assuming familiarity.</p></div><button type="button" className="la-button" onClick={()=>onOpenReview(report.review!.newIds)}>Start first recall <ArrowRight size={14}/></button></article>:<article><span className="la-icon"><BookOpen size={19}/></span><div><h3>{report.review?.total?"Deepen your learning":"Create review material"}</h3><p>{report.review?.total?"Use a focused study block or explain a concept from memory.":"Create a meaningful note to generate review concepts."}</p></div><button className="la-button" disabled={!(report.review?.total?onOpenFocus:onOpenNotes)} type="button" onClick={report.review?.total?onOpenFocus:onOpenNotes}>{report.review?.total?"Start focus":"Open Notes"} <ArrowRight size={14}/></button></article>}
+        </div></section>
+        <div className="la-grid">
+            <section className="la-card"><h2>Review coverage</h2>{report.review?<><div className="la-row"><strong className="la-large">{report.review.reviewed}<small> / {report.review.total} reviewed</small></strong><span className="la-muted">Current note revisions</span></div><div className="la-stack" role="img" aria-label={report.review.reviewed+" of "+report.review.total+" concepts reviewed"}>{(["overdue","due-now","later-today","upcoming","unscheduled","new"] as ReviewStatus[]).map(status=>{const count=report.review!.entries.filter(e=>e.status===status).length;return count>0?<span className={"la-segment "+status} key={status} style={{width:100*count/Math.max(1,report.review!.total)+"%"}}/>:null;})}</div><div className="la-legend">{(["overdue","due-now","later-today","upcoming","unscheduled","new"] as ReviewStatus[]).map(status=><div key={status}><span><i className={"la-dot "+status}/>{statusLabels[status]}</span><b>{report.review!.entries.filter(e=>e.status===status).length}</b></div>)}</div><p className="la-muted">Coverage is all-time for current material, not a claim of mastery.</p></>:<p className="la-muted">Current review coverage is unavailable.</p>}</section>
+            <section className="la-card"><h2>Observed delayed retrieval</h2>{report.delayed&&report.weekDelayed&&report.reviewOutcomes?<><div className="la-retention-grid"><div><span>At least 24 hours</span><strong>{formatPercent(report.delayed.score)}</strong><small>{report.delayed.count} attempts · {report.delayed.conceptCount} concepts</small></div><div><span>At least 7 days</span><strong>{formatPercent(report.weekDelayed.score)}</strong><small>{report.weekDelayed.count} attempts · {report.weekDelayed.conceptCount} concepts</small></div></div><div className="la-row"><span>All rated recall</span><strong>{formatPercent(report.reviewOutcomes.score)}</strong></div><div className="la-legend"><div><span><i className="la-dot correct"/>Correct</span><b>{report.reviewOutcomes.correct}</b></div><div><span><i className="la-dot partial"/>Partial</span><b>{report.reviewOutcomes.partial}</b></div><div><span><i className="la-dot incorrect"/>Incorrect</span><b>{report.reviewOutcomes.incorrect}</b></div></div><p className="la-muted">Self-rated outcomes; partial = half credit. Gaps are between recorded reviews; other study may have occurred. The 7-day group is a subset of the 24-hour group.</p>{report.retainedFirstDate&&<p className="la-muted">Earliest retained current review: {report.retainedFirstDate}.</p>}</>:<p className="la-muted">Review outcome history unavailable.</p>}</section>
         </div>
-        <div className="progress-live"><span /> Based on your saved activity</div>
-      </header>
-
-      <section className="progress-overview">
-        <div className="progress-overview-copy">
-          <span className="progress-eyebrow">REVIEW COVERAGE</span>
-          <h2>{reviewPercent === 100 && totalConcepts > 0 ? "Everything reviewed." : reviewedCount > 0 ? "Keep building momentum." : "Your journey starts here."}</h2>
-          <p>{totalConcepts === 0 ? "Add useful notes with content, then open Review to practise recall. Your progress will grow from real review activity." : `${reviewedCount} of ${totalConcepts} review concepts have been practised at least once.`}</p>
-          <div className="progress-overview-meta"><span><CheckCircle2 size={15} /> {reviewedCount} reviewed</span><span><Clock3 size={15} /> {Math.max(0, totalConcepts - reviewedCount)} not yet reviewed</span></div>
+        <ActivityChart report={report} metric={metric} onMetric={setMetric}/>
+        <section><div className="la-section-title"><h2>Confidence calibration</h2><p className="la-muted">Only explicit judgments entered before feedback. Legacy rating-derived confidence is not used.</p></div><div className="la-grid"><CalibrationPanel title="Objective MCQs" description="Latest answered current-question version; exact correct/incorrect result." value={report.exam?.calibration??null}/><CalibrationPanel title="Self-rated recall" description="Expected answer quality compared with your later self-rating." value={report.reviewCalibration}/></div></section>
+        <div className="la-grid">
+            <section className="la-card"><h2>Question-bank evidence</h2>{report.exam?<><div className="la-legend"><div><span>Current questions</span><b>{report.exam.total}</b></div><div><span>Latest answer recorded</span><b>{report.exam.attempted}</b></div><div><span>Untested versions</span><b>{report.exam.untested}</b></div><div><span>Latest unanswered</span><b>{report.exam.unanswered}</b></div><div><span>Written awaiting self-rating</span><b>{report.exam.ungraded}</b></div><div><span>Current questions to retry</span><b>{report.exam.retry}</b></div></div><p className="la-muted">Coverage uses latest all-time submitted responses. In this period, {report.exam.writtenCorrect} of {report.exam.writtenAssessed} written responses were self-rated fully correct; they are not included in MCQ accuracy.</p></>:<p className="la-muted">Exam evidence unavailable.</p>}</section>
+            <section className="la-card"><h2>Study time and pacing</h2>{report.pacing?<><strong className="la-large">{formatPercent(report.pacing.coverage)} <small>of past saved targets logged</small></strong><div className="la-track outcome"><i style={{width:(report.pacing.coverage??0)+"%"}}/></div><p className="la-muted">{report.pacing.loggedAgainst} / {report.pacing.targetMinutes} minutes logged against {report.pacing.targetDays} prior days' targets. Today's unfinished target is excluded; excess time does not inflate adherence.</p></>:<p className="la-muted">Planner evidence unavailable.</p>}<div className="la-row"><span>Timer-recorded focus</span><strong>{report.focusSeconds!==null?minutes(report.focusSeconds/60):"—"}</strong></div><p className="la-muted">{report.focusSessions!==null?report.focusSessions+" saved focus sessions.":scope==="all"?"Focus history unavailable.":"Focus history shown only in all-subject scope."} Timer and planner logs may overlap and are never added together.</p>{onOpenPlanner&&<button className="la-link" type="button" onClick={onOpenPlanner}>Adjust study capacity <ArrowRight size={14}/></button>}</section>
         </div>
-        <ProgressRing value={reviewPercent} />
-      </section>
-
-      <section className="progress-metric-grid" aria-label="Learning statistics">
-        <article className="progress-card progress-metric">
-          <span className="progress-metric-icon"><NotebookPen size={18} /></span>
-          <span className="progress-metric-label">Notes with content</span>
-          <strong>{notesWithContent}<small> / {notes.length}</small></strong>
-          <p>Saved active notes containing text</p>
-        </article>
-        <article className="progress-card progress-metric">
-          <span className="progress-metric-icon"><RefreshCw size={18} /></span>
-          <span className="progress-metric-label">Review attempts</span>
-          <strong>{totalAttempts}</strong>
-          <p>Recorded spaced-repetition ratings</p>
-        </article>
-        <article className="progress-card progress-metric">
-          <span className="progress-metric-icon"><Target size={18} /></span>
-          <span className="progress-metric-label">Well-practised concepts</span>
-          <strong>{masteredConcepts}<small> / {totalConcepts}</small></strong>
-          <p>At least 70% on the heuristic practice score</p>
-        </article>
-        <article className="progress-card progress-metric">
-          <span className="progress-metric-icon"><Flame size={18} /></span>
-          <span className="progress-metric-label">Last 7 days</span>
-          <strong>{recentEvents}</strong>
-          <p>Learning outcomes recorded this week</p>
-        </article>
-      </section>
-
-      <section className="progress-section">
-        <div className="progress-section-heading">
-          <div><span className="progress-eyebrow">BY SUBJECT</span><h2>Where you're making progress</h2></div>
-          <span className="progress-section-note">Reviewed concepts / available concepts</span>
-        </div>
-        {subjectProgress.length === 0 ? (
-          <div className="progress-card progress-empty"><BookOpen size={24} /><h3>No subject activity yet</h3><p>Create a note, assign it to a subject, and review it to see subject-level progress here.</p></div>
-        ) : (
-          <div className="progress-subject-list">
-            {subjectProgress.map((subject) => (
-              <article className="progress-card progress-subject" key={subject.id}>
-                <div className="progress-subject-top"><div><h3>{subject.name}</h3><p>{subject.noteCount} {subject.noteCount === 1 ? "note" : "notes"} · {subject.concepts} review {subject.concepts === 1 ? "concept" : "concepts"}</p></div><strong>{subject.value}%</strong></div>
-                <div className="progress-track" role="progressbar" aria-label={`${subject.name} review coverage`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={subject.value}><span style={{ width: `${subject.value}%` }} /></div>
-                <div className="progress-subject-foot"><span>{subject.reviewed} reviewed</span><span>{Math.max(0, subject.concepts - subject.reviewed)} remaining</span></div>
-              </article>
-            ))}
-          </div>
-        )}
-      </section>
-
-      <section className="progress-lower-grid">
-        <article className="progress-card progress-feedback-card">
-          <div className="progress-card-heading"><span className="progress-metric-icon"><Sparkles size={18} /></span><div><span className="progress-eyebrow">OVERALL FEEDBACK</span><h2>{performance === null ? "Waiting for your first session" : performance >= 80 ? "Strong recall signals" : performance >= 55 ? "Progress with room to grow" : "A useful place to focus"}</h2></div></div>
-          <p>{feedback}</p>
-          <div className="progress-feedback-score">
-            <span>Recall performance</span>
-            <strong>{performance === null ? "Not enough data" : `${performance}%`}</strong>
-          </div>
-          <div className="progress-feedback-breakdown">
-            <span><i className="feedback-dot correct" /> {outcomeTotals.correct} correct</span>
-            <span><i className="feedback-dot partial" /> {outcomeTotals.partial} partial</span>
-            <span><i className="feedback-dot incorrect" /> {outcomeTotals.incorrect} incorrect</span>
-          </div>
-          <small className="progress-disclaimer">Calculated from saved review outcomes; partial answers count as half credit. This is a learning signal, not a grade.</small>
-        </article>
-
-        <article className="progress-card progress-next-card">
-          <div className="progress-card-heading"><span className="progress-metric-icon"><Activity size={18} /></span><div><span className="progress-eyebrow">NEXT BEST STEP</span><h2>{dueCount > 0 ? "Continue your review" : "You're up to date"}</h2></div></div>
-          <p>{totalConcepts === 0 ? "Write a note with meaningful content to create review material." : dueCount > 0 ? `${dueCount} concepts are new or due for another review.` : "No concepts are currently due based on your saved review schedule."}</p>
-          <div className="progress-next-stat"><Gauge size={18} /><span>{totalConcepts - reviewedCount} concepts have not yet been reviewed</span></div>
-          <button className="progress-cta" onClick={onOpenReview}>Open Review <ArrowRight size={16} /></button>
-        </article>
-      </section>
-    </div>
-  );
+        <section className="la-card"><div className="la-row"><div><h2>By subject</h2><p className="la-muted">Current review coverage and latest all-time MCQ outcomes; not comparable exam grades.</p></div><BarChart3 size={20}/></div>{subjectRows.length?<div className="la-table-wrap"><table className="la-table"><thead><tr><th>Subject</th><th>Reviewed</th><th>Due now</th><th>Latest MCQs</th><th>Retry</th></tr></thead><tbody>{subjectRows.map(s=><tr key={s.id??"unassigned"}><td><strong>{subjectName(s.id)}</strong></td><td>{report.review?s.reviewed+"/"+s.total:"—"}</td><td>{report.review?s.due:"—"}</td><td>{report.exam?s.answered?s.correct+"/"+s.answered:"No answers":"—"}</td><td>{report.exam?s.retries:"—"}</td></tr>)}</tbody></table></div>:<p className="la-muted">No current subject evidence yet. Create notes and questions, then practise.</p>}</section>
+        {report.exam&&report.exam.topics.length>0&&<section className="la-card"><h2>Topics needing attention</h2>{priorities.length?<div className="la-topic-list">{priorities.slice(0,8).map(t=><article key={t.id}><div><h3>{t.name}</h3><p className="la-muted">{subjectName(t.subjectId)} · {t.chapter} · {t.retry} retry · {t.untested} untested · {t.ungraded} unrated written{t.highConfidenceMisses?" · "+t.highConfidenceMisses+" confident misses":""}</p></div><button type="button" className="la-button" onClick={()=>onOpenExamTopic?.(t.subjectId,t.id)} disabled={!onOpenExamTopic}>Practice <ArrowRight size={14}/></button></article>)}</div>:<p className="la-muted">No currently recorded retry or unassessed questions in this scope.</p>}</section>}
+        <details className="la-card la-details"><summary>How these measures work</summary><ul><li>Only active note revisions and current question-bank revisions contribute to current metrics. {report.historicalReviews!==null?report.historicalReviews+" historical review ratings": "Historical review ratings"} and {scope==="all"&&report.exam?report.exam.historicalResponses+" historical question responses":"historical question responses"} in this period are kept separately.</li><li>Review history retains the last 1,000 learning events; focus history the last 300 saved runs. Missing earlier records are not reconstructed. Day buckets use your device's local dates.</li><li>Delay is the gap between recorded spaced-review attempts of the same version, not proven memory retention. Objective MCQs and self-assessed written/recall outcomes stay separate.</li><li>Current coverage and topic retry counts are all-time snapshots. Performance, calibration, activity and pacing use the selected period. Activity is descriptive; no grades or causal learning improvements are inferred.</li><li>Data stays in your local workspace. Export activity generates a summary CSV with no note text; unavailable streams have blank cells.</li></ul></details>
+        </>}
+    </main>;
 }

@@ -28,6 +28,7 @@ type ReviewProps = {
   focusNoteId?: string | null;
   plannedConceptIds?: string[] | null;
   onBackToPlanner?: () => void;
+  plannedReturnLabel?:string;
 };
 
 function readReviewState(): Record<string, ReviewState> {
@@ -42,7 +43,7 @@ function formatInterval(ms: number): string {
   return `${days} day${days === 1 ? "" : "s"}`;
 }
 
-export default function Review({ subjects, focusNoteId, plannedConceptIds, onBackToPlanner }: ReviewProps) {
+export default function Review({ subjects, focusNoteId, plannedConceptIds, onBackToPlanner, plannedReturnLabel="study planner" }: ReviewProps) {
   const [notes, setNotes] = useState<Note[]>([]);
   const [reviewState, setReviewState] = useState<Record<string, ReviewState>>(() => readReviewState());
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -275,11 +276,11 @@ export default function Review({ subjects, focusNoteId, plannedConceptIds, onBac
           <div>
             <span className="review-selection-kicker"><SlidersHorizontal size={14} /> SESSION SETUP</span>
             <h2>{plannedConceptIds ? "Planned recall session" : "What do you want to review?"}</h2>
-            <p>{plannedConceptIds ? "Review only the concepts selected by your study plan. Actual review ratings will update the planner." : "Choose a subject and focus. Your existing review history and spacing schedule stay intact."}</p>
+            <p>{plannedConceptIds ? "Review only the selected concepts. Your actual ratings will update learning analytics and the planner." : "Choose a subject and focus. Your existing review history and spacing schedule stay intact."}</p>
           </div>
           <span className="review-selection-count"><BookOpen size={15} /> {sessionReviewedIds.length} done · {availableConcepts.length} remaining</span>
         </div>
-        {plannedConceptIds ? <button type="button" className="review-v2-reveal" onClick={onBackToPlanner}>Back to study planner <ChevronRight size={16}/></button> : <div className="review-selection-controls">
+        {plannedConceptIds ? <button type="button" className="review-v2-reveal" onClick={onBackToPlanner}>Back to {plannedReturnLabel} <ChevronRight size={16}/></button> : <div className="review-selection-controls">
           <label><span>Review mode</span>
             <select value={reviewMode} onChange={(event) => { setRevisionActive(false); setReviewMode(event.target.value as "custom" | "due" | "smart"); setConceptFilter("all"); setSelectedId(null); setRecall(""); setRevealed(false); setConfidenceBefore(null); setSessionReviewedIds([]); }}>
               <option value="custom">My topics</option><option value="due">Due for review</option><option value="smart">Smart review</option>
@@ -337,7 +338,7 @@ export default function Review({ subjects, focusNoteId, plannedConceptIds, onBac
                     ? "No concepts match the current selection. Choose another subject or switch to My topics for extra practice."
                     : "Create an active note first. StudyVault will automatically turn its sections into reviewable concepts."}
               </p>
-              {sessionComplete && <button type="button" className="review-v2-reveal" onClick={plannedConceptIds ? onBackToPlanner : restartSession}>{plannedConceptIds ? "Return to study planner" : "Start another session"} <ChevronRight size={16} /></button>}
+              {sessionComplete && <button type="button" className="review-v2-reveal" onClick={plannedConceptIds ? onBackToPlanner : restartSession}>{plannedConceptIds ? "Return to "+plannedReturnLabel : "Start another session"} <ChevronRight size={16} /></button>}
             </div>
           ) : (
             <>

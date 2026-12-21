@@ -21,6 +21,9 @@ export type PlannerConcept = {
     dueAt: number | null;
     practiceScore: number | null;
     lastOutcome?: "correct" | "partial" | "incorrect";
+    recentMisses?:number;
+    delayedMiss?:boolean;
+    observations?:number;
 };
 export type TimetableBlock = { start: string; end: string; category: string; days: "everyday" | "weekdays" | "weekend" };
 export type PlannerInputs = {
@@ -142,6 +145,8 @@ export function buildStudyPlan(input: PlannerInputs): StudyPlan {
     const nearestExam = (subjectId: number | undefined) => state.goals.filter(g=>g.subjectId===subjectId && g.examDate>today && (startRemaining.get(g.id)??0)>0).map(g=>g.examDate).sort()[0]??"9999-12-31";
     const reviewOrder = (a: PlannerConcept,b: PlannerConcept) =>
         dueDate(a).localeCompare(dueDate(b)) ||
+        Number(Boolean(b.delayedMiss))-Number(Boolean(a.delayedMiss)) ||
+        (b.recentMisses??0)-(a.recentMisses??0) ||
         Number(b.lastOutcome==="incorrect")-Number(a.lastOutcome==="incorrect") ||
         (a.practiceScore??100)-(b.practiceScore??100) ||
         (a.dueAt??0)-(b.dueAt??0) || a.id.localeCompare(b.id);
@@ -162,7 +167,7 @@ export function buildStudyPlan(input: PlannerInputs): StudyPlan {
             } else {
                 sessions.push({id:`${date}:recall:${sessions.length}`, kind,date,subjectId:concept.subjectId,title:subject,
                     minutes:REVIEW_MINUTES, conceptIds:[concept.id],
-                    reason:kind==="first-recall"?"First retrieval from your active notes.":"Scheduled retrieval; earlier dates and weaker recorded attempts first."});
+                    reason:kind==="first-recall"?"First retrieval from your active notes.":"Scheduled retrieval; earlier dates, delayed misses and repeated recent difficulties first."});
             }
             free-=REVIEW_MINUTES; scheduledIds.add(concept.id);
         };
@@ -199,7 +204,7 @@ export function buildStudyPlan(input: PlannerInputs): StudyPlan {
             const exam=examBySubject.get(goal.subjectId);
             const examReason=exam?(exam.answered?` · exam MCQs ${exam.correct}/${exam.answered}`:"")+(exam.retryCount?` · ${exam.retryCount} to revisit`:"")+(exam.topicTitle?` · ${exam.topicReason==="retry"?"Retry":"Assess"} ${exam.topicTitle}`:""):"";
             sessions.push({id:`${date}:study:${goal.id}:${sessions.length}`,kind:"study",date,subjectId:goal.subjectId,title:goal.title,minutes,goalId:goal.id,conceptIds:[],recommendedTopicId:exam?.topicId??undefined,recommendedTopicTitle:exam?.topicTitle??undefined,
-                reason:`${daysLeft===1?"Exam tomorrow":`Exam in ${daysLeft} days`} · difficulty ${goal.difficulty}/5${practice===null?"":` · recorded practice ${practice}%`}${examReason}`});
+                reason:`${daysLeft===1?"Exam tomorrow":`Exam in ${daysLeft} days`} · difficulty ${goal.difficulty}/5${practice===null?"":` · recent self-ratings ${practice}%`}${examReason}`});
             free-=minutes; entry.allocated+=minutes; remaining.set(goal.id,(remaining.get(goal.id)??0)-minutes);
             return true;
         }

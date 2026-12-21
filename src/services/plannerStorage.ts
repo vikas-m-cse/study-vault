@@ -4,7 +4,9 @@ import { subjectSignals, type ExamSubjectSignal } from "./examCore";
 import { workspaceStorage } from "./workspaceScope";
 import { emptyPlannerState, validDateKey, REVIEW_MINUTES, MAX_DAILY_MINUTES, localDateKey, type PlannerState, type PlannerConcept, type TimetableBlock } from "./adaptivePlanner";
 import { buildReviewConcepts, type ReviewSchedule } from "./reviewSession";
-import { getLearningEvents, getMastery, masteryPercent } from "./learningCore";
+import { readAnalyticsEvents } from "./analyticsEvidence";
+import { conceptSignals, isSpacedReview } from "./analyticsCore";
+import type { LearningEvent } from "./learningCore";
 import { getAllNotes } from "./noteStorage";
 
 export const PLANNER_KEY = "studyvault-adaptive-planner-v1";
@@ -42,29 +44,28 @@ export function savePlannerState(state: PlannerState): void {
     workspaceStorage.setItem(PLANNER_KEY,JSON.stringify(state));
 }
 
-export type PlannerEvidence = { concepts: PlannerConcept[]; timetable: TimetableBlock[] | null; reviewedEstimateByDate: Record<string,number>; examSignals?: ExamSubjectSignal[]; examEvidenceUnavailable?: boolean };
+export type PlannerEvidence = { concepts: PlannerConcept[]; timetable: TimetableBlock[] | null; reviewedEstimateByDate: Record<string,number>; examSignals?: ExamSubjectSignal[]; examEvidenceUnavailable?: boolean; reviewEvidenceUnavailable?: boolean };
 export async function loadPlannerEvidence(now = Date.now()): Promise<PlannerEvidence> {
     const notes = (await getAllNotes()).filter(note=>note.status==="active");
     const scheduleRaw = readReviewSchedules();
-    const mastery = getMastery();
-    if (!record(mastery)) throw new Error("Saved practice evidence could not be read.");
+    let events:LearningEvent[]=[];let reviewEvidenceUnavailable=false;
+    try{events=readAnalyticsEvents();}catch{reviewEvidenceUnavailable=true;}
+    const signals=conceptSignals(events,now);
     const concepts = notes.flatMap(note=>buildReviewConcepts(note)).map(concept=>{
         const candidate = scheduleRaw[concept.id];
         const schedule = record(candidate) ? candidate as Partial<ReviewSchedule> : undefined;
-        const value = mastery[concept.id];
-        const score = value?.attempts>0 ? masteryPercent(value) : null;
+        const signal=signals.get(concept.id);
+        const score=signal?.score??null;
         return {id:concept.id,noteId:concept.noteId,title:concept.title,subjectId:concept.subjectId,
             dueAt:schedule?.lastReviewedAt && Number.isFinite(schedule.lastReviewedAt) ? Number.isFinite(schedule.nextReviewAt) ? schedule.nextReviewAt! : now : null,
             practiceScore:score===null||!Number.isFinite(score)?null:Math.max(0,Math.min(100,score)),
-            lastOutcome:value?.lastOutcome} satisfies PlannerConcept;
+            lastOutcome:signal?.lastOutcome,recentMisses:signal?.recentMisses,delayedMiss:signal?.delayedMiss,observations:signal?.days} satisfies PlannerConcept;
     });
     const ids = new Set(concepts.map(c=>c.id));
     const reviewedEstimateByDate: Record<string,number> = {};
-    const events = getLearningEvents();
-    if (!Array.isArray(events)) throw new Error("Saved review events could not be read.");
     const seen = new Set<string>();
     for (const event of events) {
-        if (!event || !ids.has(event.conceptId) || !Number.isFinite(event.at) || event.at>now) continue;
+        if (!event || !isSpacedReview(event) || !ids.has(event.conceptId) || !Number.isFinite(event.at) || event.at>now) continue;
         const day=localDateKey(event.at);
         reviewedEstimateByDate[day]=(reviewedEstimateByDate[day]??0)+REVIEW_MINUTES;
         seen.add(`${day}:${event.conceptId}`);
@@ -83,6 +84,6 @@ export async function loadPlannerEvidence(now = Date.now()): Promise<PlannerEvid
         if (!Array.isArray(parsed) || !parsed.every(block=>record(block)&&typeof block.start==="string"&&typeof block.end==="string"&&typeof block.category==="string"&&["everyday","weekdays","weekend"].includes(String(block.days)))) throw new Error("Saved timetable could not be read.");
         timetable=parsed as TimetableBlock[];
     }
-    try { return {concepts,timetable,reviewedEstimateByDate,examSignals:subjectSignals(loadExamState())}; }
-    catch { return {concepts,timetable,reviewedEstimateByDate,examEvidenceUnavailable:true}; }
+    try { return {concepts,timetable,reviewedEstimateByDate,examSignals:subjectSignals(loadExamState()),reviewEvidenceUnavailable}; }
+    catch { return {concepts,timetable,reviewedEstimateByDate,examEvidenceUnavailable:true,reviewEvidenceUnavailable}; }
 }

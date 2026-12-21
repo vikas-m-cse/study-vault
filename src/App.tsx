@@ -304,6 +304,7 @@ function WorkspaceApp({ session }: { session: Session }) {
     const [knowledgeFocus,setKnowledgeFocus]=useState<string|null>(null);
     const [examFocus,setExamFocus]=useState<{subjectId:number;topicId:string}|null>(null);
     const [reviewNoteId, setReviewNoteId] = useState<string | null>(null);
+    const [reviewReturnPage,setReviewReturnPage]=useState<"Study Planner"|"Progress">("Study Planner");
     const [plannedReviewIds, setPlannedReviewIds] = useState<string[] | null>(null);
 
     const navigate = useCallback((page: string) => {
@@ -619,7 +620,7 @@ function WorkspaceApp({ session }: { session: Session }) {
                         />
                     ) : activePage === "Study Planner" ? (
                         <AdaptivePlanner subjects={subjects}
-                            onOpenReview={(ids) => { setReviewNoteId(null); setPlannedReviewIds(ids); navigate("Review"); }}
+                            onOpenReview={(ids) => { setReviewReturnPage("Study Planner");setReviewNoteId(null); setPlannedReviewIds(ids); navigate("Review"); }}
                             onOpenSubject={(id) => { setSubjectTargetId(id); navigate("Subjects"); }}
                             onOpenTimetable={() => navigate("Timetable")}
                             onOpenFocus={() => navigate("Focus Cockpit")}
@@ -675,7 +676,7 @@ function WorkspaceApp({ session }: { session: Session }) {
                             onOpenDocumentSource={openDocumentSource}
                         />
                      ) : activePage === "Progress" ? (
-                        <Progress subjects={subjects} onOpenReview={() => navigate("Review")} />
+                        <Progress subjects={subjects} onOpenReview={(ids)=>{setReviewReturnPage("Progress");setReviewNoteId(null);setPlannedReviewIds(ids??null);navigate("Review");}} onOpenExamTopic={(subjectId,topicId)=>{setExamFocus({subjectId,topicId});navigate("Exam Prep");}} onOpenPlanner={()=>navigate("Study Planner")} onOpenFocus={()=>navigate("Focus Cockpit")} onOpenNotes={()=>navigate("Notes")} />
                     ) : activePage === "Focus Cockpit" ? null : activePage === "Timetable" ? (
                         <DailyTimetable resources={resources} subjects={subjects} onOpenResource={handleOpenTimetableResource} />
                     ) : activePage === "Review" ? (
@@ -684,7 +685,8 @@ function WorkspaceApp({ session }: { session: Session }) {
                             subjects={subjects}
                             focusNoteId={reviewNoteId}
                             plannedConceptIds={plannedReviewIds}
-                            onBackToPlanner={() => navigate("Study Planner")}
+                            onBackToPlanner={() => navigate(reviewReturnPage)}
+                            plannedReturnLabel={reviewReturnPage==="Progress"?"learning analytics":"study planner"}
                         />
                     ) : (
                         <div className="page-heading">

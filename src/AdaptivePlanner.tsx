@@ -145,6 +145,7 @@ export default function AdaptivePlanner({ subjects,onOpenReview,onOpenSubject,on
         </header>
         {initial.issue&&<p role="alert" className="ap-alert">{initial.issue} Planner changes are disabled. Export your workspace and inspect the saved data.</p>}
         {status&&<p role="alert" className="ap-alert">{status}</p>}
+        {evidence?.reviewEvidenceUnavailable&&<p role="alert" className="ap-alert">Recent review outcomes could not load. Schedule dates still guide review priority; missing ratings are not treated as failures.</p>}
         {evidence?.examEvidenceUnavailable&&<p role="alert" className="ap-alert">Exam evidence could not load. The planner still uses your other study evidence.</p>}
         {loadError&&<p role="alert" className="ap-alert">{loadError} The adaptive schedule is unavailable until evidence can be loaded.</p>}
         {plan&&todayPlan&&<section className="ap-summary" aria-label="Today's planning summary">
@@ -221,7 +222,7 @@ export default function AdaptivePlanner({ subjects,onOpenReview,onOpenSubject,on
                             <h3>{goal.title}</h3><p>{formatDate(goal.examDate,{month:"short",day:"numeric",year:"numeric"})} · Difficulty {goal.difficulty}/5</p>
                             <progress max={100} value={progress} aria-label={`${goal.title} estimated workload completed`}/><div className="ap-goal-progress"><span>{minuteLabel(logged)} logged</span><span>{minuteLabel(remaining)} remaining</span></div>
                             {forecast&&remaining>0&&<p className="ap-hint">{minuteLabel(forecast.planned)} allocated in preview · {minuteLabel(forecast.outsidePreview)} still outside it</p>}
-                            {forecast?.practiceScore!==null&&forecast?.practiceScore!==undefined&&<p className="ap-hint">Recorded practice signal: {forecast.practiceScore}%</p>}
+                            {forecast?.practiceScore!==null&&forecast?.practiceScore!==undefined&&<p className="ap-hint">Recent observed self-ratings: {forecast.practiceScore}%</p>}
                             {!names.has(goal.subjectId)&&<p className="ap-alert">Select an available subject to include this goal.</p>}
                             {forecast&&forecast.capacityShortfall>0&&remaining>0&&<p className="ap-alert">{forecast.deadlineReached?"Deadline reached; remaining work is not scheduled.":`Capacity warning: estimated shortfall ${minuteLabel(forecast.capacityShortfall)} (shared workload).`}</p>}
                             <div className="ap-actions"><button type="button" className="ap-link" disabled={Boolean(initial.issue)} onClick={()=>startLog(goal.id,Math.min(state.settings.sessionMinutes,remaining||state.settings.sessionMinutes))}>Log study</button><button type="button" className="ap-text" disabled={Boolean(initial.issue)} onClick={()=>setEditing(goal)}>Edit</button><button type="button" className="ap-text" disabled={Boolean(initial.issue)} onClick={()=>removeGoal(goal)}>Remove</button></div>
