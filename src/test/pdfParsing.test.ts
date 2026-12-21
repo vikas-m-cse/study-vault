@@ -16,7 +16,7 @@ function samplePdf(){
         "<< /Length "+content1.length+" >>\nstream\n"+content1+"\nendstream",
         "<< /Length "+content2.length+" >>\nstream\n"+content2+"\nendstream",
     ];
-    let out="%PDF-1.4\n",offsets:number[]=[];
+    let out="%PDF-1.4\n";const offsets:number[]=[];
     for(let i=0;i<objects.length;i++){offsets.push(out.length);out+=(i+1)+" 0 obj\n"+objects[i]+"\nendobj\n";}
     const xref=out.length;out+="xref\n0 "+(objects.length+1)+"\n0000000000 65535 f \n";
     for(const offset of offsets)out+=String(offset).padStart(10,"0")+" 00000 n \n";
