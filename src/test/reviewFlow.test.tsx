@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import type { Note } from "../types/note";
 import Review from "../Review";
-import { getMastery } from "../services/learningCore";
+import { getMastery, getLearningEvents } from "../services/learningCore";
 
 const notes: Note[] = Array.from({ length: 7 }, (_, i): Note => ({
   id: `note-${i}`, title: `Topic ${i}`,
@@ -16,6 +16,19 @@ vi.mock("../services/noteStorage", () => ({ getAllNotes: vi.fn(async () => notes
 beforeEach(() => localStorage.clear());
 
 describe("Review workflow", () => {
+  it("captures optional confidence before revealing feedback and does not infer it from a rating", async () => {
+    render(<Review resources={[]} subjects={[]} />);
+    fireEvent.change(await screen.findByRole("textbox", { name: "Active recall answer" }), { target: { value: "My answer" } });
+    fireEvent.change(screen.getByLabelText("Pre-feedback review confidence"), { target: { value: "75" } });
+    fireEvent.click(screen.getByRole("button", { name: "Reveal reference" }));
+    expect(screen.queryByLabelText("Pre-feedback review confidence")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Good:/ }));
+    expect(getLearningEvents()[0]).toMatchObject({ source:"review", confidenceBefore:75 });
+    fireEvent.change(screen.getByRole("textbox", { name: "Active recall answer" }), { target: { value: "My next answer" } });
+    fireEvent.click(screen.getByRole("button", { name: "Reveal reference" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Good:/ }));
+    expect(getLearningEvents()[1].confidenceBefore).toBeUndefined();
+  });
   it("ends a five-concept session even when more concepts match", async () => {
     render(<Review resources={[]} subjects={[]} />);
     await screen.findByRole("textbox", { name: "Active recall answer" });
