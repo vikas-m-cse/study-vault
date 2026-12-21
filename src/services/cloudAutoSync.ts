@@ -6,8 +6,8 @@ import { pushWorkspaceRecord, pushWorkspaceDeletion, type WorkspaceCollection } 
 import { uploadResourceAttachment } from "./attachmentSync";
 import { loadResources, loadSubjects } from "./storage";
 import { getAllFolders, getAllNotes } from "./noteStorage";
+import { assertWorkspaceAccount, getWorkspaceAccountId, RETRY_QUEUE_KEY, workspaceStorage } from "./workspaceScope";
 
-const RETRY_QUEUE_KEY = "studyvault-cloud-sync-retry-v1";
 const TIMETABLE_PLAN_KEY = "studyvault-daily-timetable-v1";
 const TIMETABLE_COMPLETION_KEY = "studyvault-timetable-completions-v1";
 
@@ -17,13 +17,14 @@ type PendingSync = {
     recordId: string;
     deleted: boolean;
     queuedAt: string;
+    operationId: string;
 };
 
 let flushInProgress = false;
 
 function readQueue(): PendingSync[] {
     try {
-        const raw = localStorage.getItem(RETRY_QUEUE_KEY);
+        const raw = workspaceStorage.getItem(RETRY_QUEUE_KEY);
         if (!raw) return [];
         const parsed: unknown = JSON.parse(raw);
         if (!Array.isArray(parsed)) return [];
@@ -33,7 +34,7 @@ function readQueue(): PendingSync[] {
             typeof item.collection === "string" &&
             typeof item.recordId === "string" &&
             typeof item.deleted === "boolean" &&
-            typeof item.queuedAt === "string"
+            typeof item.queuedAt === "string" && typeof item.operationId === "string"
         );
     } catch {
         return [];
@@ -41,23 +42,38 @@ function readQueue(): PendingSync[] {
 }
 
 function writeQueue(queue: PendingSync[]): void {
-    try {
-        localStorage.setItem(RETRY_QUEUE_KEY, JSON.stringify(queue.slice(-1000)));
-    } catch (error) {
-        console.error("[StudyVault] Could not persist the cloud retry queue:", error);
-    }
+    // Do not silently discard queued changes when a large workspace is offline.
+    workspaceStorage.setItem(RETRY_QUEUE_KEY, JSON.stringify(queue));
 }
 
-async function enqueue(collection: WorkspaceCollection, recordId: string, deleted = false): Promise<void> {
-    if (!supabase) return;
-    const { data } = await supabase.auth.getSession();
-    const userId = data.session?.user.id;
-    if (!userId) return;
-    const queue = readQueue().filter((item) =>
-        !(item.userId === userId && item.collection === collection && item.recordId === recordId)
-    );
-    queue.push({ userId, collection, recordId, deleted, queuedAt: new Date().toISOString() });
-    writeQueue(queue);
+let mutationChain: Promise<unknown> = Promise.resolve();
+function serialize<T>(task: () => Promise<T>): Promise<T> {
+    const next = mutationChain.then(task);
+    mutationChain = next.catch(() => undefined);
+    return next;
+}
+
+function sameRecord(a: PendingSync, b: PendingSync): boolean {
+    return a.userId === b.userId && a.collection === b.collection && a.recordId === b.recordId;
+}
+
+function enqueue(collection: WorkspaceCollection, recordId: string, deleted = false): PendingSync {
+    const userId = getWorkspaceAccountId();
+    if (!userId) throw new Error("Sign in before queuing cloud changes.");
+    const item: PendingSync = {
+        userId, collection, recordId, deleted, queuedAt: new Date().toISOString(),
+        operationId: crypto.randomUUID(),
+    };
+    writeQueue([...readQueue().filter(existing => !sameRecord(item, existing)), item]);
+    return item;
+}
+
+function isCurrent(item: PendingSync): boolean {
+    return readQueue().some(queued => sameRecord(item, queued) && queued.operationId === item.operationId);
+}
+
+function removeIfCurrent(item: PendingSync): void {
+    writeQueue(readQueue().filter(queued => !(sameRecord(item, queued) && queued.operationId === item.operationId)));
 }
 
 async function uploadResource(resource: Resource): Promise<void> {
@@ -77,19 +93,19 @@ async function runOrQueue(
     action: () => Promise<void>,
     deleted = false
 ): Promise<void> {
-    try {
+    // Persist intent before attempting any network request. A newer local
+    // mutation supersedes the same record's older queued operation.
+    const item = enqueue(collection, recordId, deleted);
+    await serialize(async () => {
+        if (!isCurrent(item)) return;
         await action();
-    } catch (error) {
-        try { await enqueue(collection, recordId, deleted); } catch (queueError) {
-            console.error("[StudyVault] Could not queue a failed cloud write:", queueError);
-        }
-        throw error;
-    }
+        removeIfCurrent(item);
+    });
 }
 
 /**
- * Local IndexedDB/localStorage is the source of truth. Every failed cloud
- * mutation is persisted in a per-account retry queue and retried on reconnect,
+ * Local IndexedDB/localStorage is the source of truth. Every cloud
+ * mutation is queued before transmission in the open account's local storage and retried on reconnect,
  * app start, tab focus, and a short periodic interval.
  */
 export async function syncSubjectChanges(current: Subject[], previous: Subject[]): Promise<void> {
@@ -179,48 +195,46 @@ async function retryOne(item: PendingSync): Promise<void> {
             return;
         }
         case "timetable": {
-            const raw = localStorage.getItem(TIMETABLE_PLAN_KEY);
+            const raw = workspaceStorage.getItem(TIMETABLE_PLAN_KEY);
             if (raw !== null) await pushWorkspaceRecord("timetable", "plan", JSON.parse(raw));
             return;
         }
         case "timetable_completions": {
-            const raw = localStorage.getItem(TIMETABLE_COMPLETION_KEY);
+            const raw = workspaceStorage.getItem(TIMETABLE_COMPLETION_KEY);
             if (raw !== null) await pushWorkspaceRecord("timetable_completions", "by-date", JSON.parse(raw));
             return;
         }
     }
 }
 
-/** Retry failed writes for the currently authenticated account; safe to call often. */
+/** Retry queued changes for the open account; never execute superseded operations. */
 export async function flushPendingCloudSync(): Promise<{ synced: number; pending: number }> {
     if (!supabase || flushInProgress || !navigator.onLine) {
         return { synced: 0, pending: readQueue().length };
     }
     flushInProgress = true;
     try {
-        const { data, error } = await supabase.auth.getUser();
-        if (error || !data.user) return { synced: 0, pending: readQueue().length };
-        const userId = data.user.id;
-        const queue = readQueue();
-        const mine = queue.filter((item) => item.userId === userId);
-        let synced = 0;
+        return await serialize(async () => {
+            if (!supabase) return { synced: 0, pending: readQueue().length };
+            const { data, error } = await supabase.auth.getUser();
+            if (error || !data.user) return { synced: 0, pending: readQueue().length };
+            assertWorkspaceAccount(data.user.id);
+            const userId = data.user.id;
+            const mine = readQueue().filter(item => item.userId === userId);
+            let synced = 0;
 
-        for (const item of mine) {
-            try {
-                await retryOne(item);
-                const latest = readQueue().filter((queued) =>
-                    !(queued.userId === item.userId &&
-                      queued.collection === item.collection &&
-                      queued.recordId === item.recordId &&
-                      queued.queuedAt === item.queuedAt)
-                );
-                writeQueue(latest);
-                synced += 1;
-            } catch (error) {
-                console.warn("[StudyVault] Cloud retry remains pending:", item.collection, item.recordId, error);
+            for (const item of mine) {
+                if (!isCurrent(item)) continue;
+                try {
+                    await retryOne(item);
+                    removeIfCurrent(item);
+                    synced += 1;
+                } catch (reason) {
+                    console.warn("[StudyVault] Cloud retry remains pending:", item.collection, item.recordId, reason);
+                }
             }
-        }
-        return { synced, pending: readQueue().filter((item) => item.userId === userId).length };
+            return { synced, pending: readQueue().filter(item => item.userId === userId).length };
+        });
     } finally {
         flushInProgress = false;
     }
