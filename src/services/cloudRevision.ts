@@ -4,9 +4,11 @@ import { REVISION_KEY, workspaceStorage } from "./workspaceScope";
 export type MutationPrecondition = { expectedRevision: number; operationId: string };
 
 export class CloudConflictError extends Error {
-    constructor(public readonly remote: WorkspaceRecord | null) {
+    readonly remote: WorkspaceRecord | null;
+    constructor(remote: WorkspaceRecord | null) {
         super("The cloud record changed on another device. Your local version has been preserved.");
         this.name = "CloudConflictError";
+        this.remote = remote;
     }
 }
 

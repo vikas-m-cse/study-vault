@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { knownCloudRevision } from "../services/cloudRevision";
 import { bindWorkspaceAccount } from "../services/workspaceScope";
 import { pullWorkspaceCollection, pushWorkspaceRecord, pushWorkspaceDeletion } from "../services/cloudSync";
 import { downloadResourceAttachment, uploadResourceAttachment } from "../services/attachmentSync";
@@ -35,6 +36,18 @@ describe("cloud authorization is bound to the local workspace", () => {
             p_expected_revision: 4, p_data: { title: "Local" }, p_deleted: false, p_operation_id: "op",
         });
         expect(mocks.from).not.toHaveBeenCalled();
+    });
+
+    it("records only the confirmed revision, not a conflicting cloud revision", async () => {
+        mocks.getUser.mockResolvedValue({ data: { user: { id: "student-A" } }, error: null });
+        const row = { collection: "notes", record_id: "note", revision: 1, last_operation_id: "op",
+            data: { title: "Local" }, updated_at: "2026-01-01T00:00:00Z", deleted_at: null };
+        mocks.rpc.mockResolvedValueOnce({ data: { status: "applied", record: row }, error: null });
+        await pushWorkspaceRecord("notes", "note", row.data, { expectedRevision: 0, operationId: "op" });
+        expect(knownCloudRevision("notes", "note")).toBe(1);
+        mocks.rpc.mockResolvedValueOnce({ data: { status: "conflict", record: { ...row, revision: 2 } }, error: null });
+        await expect(pushWorkspaceRecord("notes", "note", {}, { expectedRevision: 1, operationId: "other" })).rejects.toThrow("cloud record changed");
+        expect(knownCloudRevision("notes", "note")).toBe(1);
     });
 
     it("blocks attachment uploads and downloads after an account change", async () => {

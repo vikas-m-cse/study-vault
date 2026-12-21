@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Note } from "../types/note";
 import { bindWorkspaceAccount, RETRY_QUEUE_KEY, workspaceStorage } from "../services/workspaceScope";
-import { flushPendingCloudSync, getCloudConflicts, syncNote, syncNoteDeletion } from "../services/cloudAutoSync";
+import { flushPendingCloudSync, getCloudConflicts, keepLocalConflict, syncNote, syncNoteDeletion } from "../services/cloudAutoSync";
 
 import { CloudConflictError, rememberCloudRevision } from "../services/cloudRevision";
 
@@ -58,6 +58,24 @@ describe("durable account-bound cloud queue", () => {
         await syncNote({ ...note, title: "New local edit" });
         expect(mocks.upsert).toHaveBeenCalledTimes(1);
         expect(getCloudConflicts()[0].expectedRevision).toBe(4);
+    });
+
+    it("retries with a stable operation ID and requires a new decision after another conflict", async () => {
+        const remote = { collection: "notes" as const, record_id: note.id, data: { title: "Cloud" },
+            revision: 2, last_operation_id: null, updated_at: note.updatedAt, deleted_at: null };
+        mocks.remove.mockRejectedValueOnce(new Error("Offline"));
+        await expect(syncNoteDeletion(note.id)).rejects.toThrow("Offline");
+        const operationId = queue()[0].operationId;
+        mocks.remove.mockRejectedValueOnce(new CloudConflictError(remote));
+        await flushPendingCloudSync();
+        expect(queue()[0].operationId).toBe(operationId);
+        expect(getCloudConflicts()).toHaveLength(1);
+        mocks.remove.mockRejectedValueOnce(new CloudConflictError({ ...remote, revision: 3 }));
+        await keepLocalConflict(getCloudConflicts()[0]);
+        expect(queue()[0]).toMatchObject({ expectedRevision: 2, conflict: { remote: { revision: 3 } } });
+        expect(queue()[0].operationId).not.toBe(operationId);
+        await keepLocalConflict(getCloudConflicts()[0]);
+        expect(queue()).toEqual([]);
     });
 
     it("refuses to flush a queue when authentication switched accounts", async () => {
