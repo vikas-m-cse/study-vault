@@ -95,7 +95,7 @@ export default function WorkspaceGate({ accountLabel, onSignOut, children }: Pro
                                 </button>
                             )}
                             {state === "error" && <button className="auth-submit" type="button" disabled={busy} onClick={retry}>Retry storage check</button>}
-                            {!summary?.resuming && <button className="auth-google-button" type="button" disabled={busy} onClick={useSeparate}>Continue with a separate workspace</button>}
+                            {state === "decision" && summary && !summary.resuming && <button className="auth-google-button" type="button" disabled={busy} onClick={useSeparate}>Continue with a separate workspace</button>}
                             <button className="auth-text-button" type="button" disabled={busy} onClick={signOut}>Sign out and use another account</button>
                         </div>
                     </>
