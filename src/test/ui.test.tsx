@@ -5,6 +5,7 @@ import { AddResourceModal } from "../components/AddResourceModal";
 import Resources from "../Resources";
 import Notes from "../Notes";
 import App from "../App";
+import { bindWorkspaceAccount } from "../services/workspaceScope";
 import { GlobalSearch } from "../components/GlobalSearch";
 import { saveSubjects } from "../services/storage";
 import { getAllNotes } from "../services/noteStorage";
@@ -253,6 +254,8 @@ describe("Notes and application regression", () => {
     });
 
     it("renders the existing application shell and Notes navigation", async () => {
+        bindWorkspaceAccount("test-user");
+        await saveSubjects(subjects);
         const user = userEvent.setup();
         render(<App />);
         expect(await screen.findByRole("heading", { name: /Build knowledge.*that stays\./i })).toBeTruthy();
