@@ -1,3 +1,4 @@
+import { workspaceStorage } from "./workspaceScope";
 export type QuestionType =
   | "recall"
   | "definition"
@@ -51,7 +52,7 @@ const EVENT_KEY = "studyvault-learning-events-v1";
 
 function read<T>(key: string, fallback: T): T {
   try {
-    const raw = localStorage.getItem(key);
+    const raw = workspaceStorage.getItem(key);
     return raw ? JSON.parse(raw) as T : fallback;
   } catch {
     return fallback;
@@ -60,7 +61,7 @@ function read<T>(key: string, fallback: T): T {
 
 function write<T>(key: string, value: T) {
   try {
-    localStorage.setItem(key, JSON.stringify(value));
+    workspaceStorage.setItem(key, JSON.stringify(value));
   } catch {
     // Learning data is an enhancement; notes remain stored independently.
   }
