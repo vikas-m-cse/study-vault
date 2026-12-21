@@ -294,6 +294,8 @@ function WorkspaceApp({ session }: { session: Session }) {
     }, []);
 
     const [activePage, setActivePage] = useState("Dashboard");
+    const [reviewNoteId, setReviewNoteId] = useState<string | null>(null);
+    const [plannedReviewIds, setPlannedReviewIds] = useState<string[] | null>(null);
 
     const navigate = useCallback((page: string) => {
         if (page === activePage) return;
@@ -310,8 +312,6 @@ function WorkspaceApp({ session }: { session: Session }) {
     const [isBackupOpen, setIsBackupOpen] = useState(false);
     const [searchQuery, setSearchQuery] = useState("");
     const [notesTarget, setNotesTarget] = useState<{ noteId?: string; folderId?: string } | null>(null);
-    const [reviewNoteId, setReviewNoteId] = useState<string | null>(null);
-    const [plannedReviewIds, setPlannedReviewIds] = useState<string[] | null>(null);
     const [resourceTargetId, setResourceTargetId] = useState<string | null>(null);
     const [subjectTargetId, setSubjectTargetId] = useState<number | null>(null);
     const storageAvailable = isStorageAvailable();

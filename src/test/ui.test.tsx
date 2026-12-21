@@ -8,7 +8,7 @@ import App from "../App";
 import { bindWorkspaceAccount } from "../services/workspaceScope";
 import { GlobalSearch } from "../components/GlobalSearch";
 import { saveSubjects } from "../services/storage";
-import { getAllNotes } from "../services/noteStorage";
+import { createNote, getAllNotes } from "../services/noteStorage";
 import type { Resource } from "../types/resource";
 import type { Subject } from "../Subjects";
 
@@ -266,6 +266,25 @@ describe("Notes and application regression", () => {
         await user.type(screen.getByRole("textbox", { name: "Search your knowledge" }), "Operating Systems");
         await user.click(await screen.findByRole("option", { name: /Operating Systems.*Subject/ }));
         expect(await screen.findByRole("heading", { name: /Build your.*learning world\./i })).toBeTruthy();
+    });
+
+    it("opens the planner from Dashboard, starts its selected recall session and returns", async () => {
+        bindWorkspaceAccount("test-user");
+        await saveSubjects(subjects);
+        await createNote({
+            id: "planner-demo", title: "Process scheduling", subjectId: 1,
+            content: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "A scheduler chooses the next runnable process." }] }] },
+            plainText: "A scheduler chooses the next runnable process.", tags: [], pinned: false, favourite: false,
+            status: "active", createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z", linkedNoteIds: [],
+        });
+        const user = userEvent.setup();
+        render(<App />);
+        await user.click(await screen.findByRole("button", { name: "Study plan" }));
+        expect(await screen.findByRole("heading", { name: /Study Planner\./i })).toBeTruthy();
+        await user.click(await screen.findByRole("button", { name: "Start recall" }));
+        expect(await screen.findByRole("heading", { name: "Planned recall session" })).toBeTruthy();
+        await user.click(screen.getByRole("button", { name: "Back to study planner" }));
+        expect(await screen.findByRole("heading", { name: /Study Planner\./i })).toBeTruthy();
     });
 
     it("exposes legacy notes as read-only until explicit conversion", async () => {
