@@ -1,3 +1,4 @@
+import { workspaceStorage } from "./services/workspaceScope";
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import {
   Activity, ArrowRight, BookOpen, CheckCircle2, Clock3, Flame,
@@ -26,7 +27,7 @@ const REVIEW_STATE_KEY = "studyvault-review-v2";
 
 function readReviewState(): Record<string, ReviewEntry> {
   try {
-    const raw = localStorage.getItem(REVIEW_STATE_KEY);
+    const raw = workspaceStorage.getItem(REVIEW_STATE_KEY);
     return raw ? JSON.parse(raw) as Record<string, ReviewEntry> : {};
   } catch {
     return {};
