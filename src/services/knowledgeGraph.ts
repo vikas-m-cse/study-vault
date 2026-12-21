@@ -21,7 +21,7 @@ export function nextNoteLinks(note:Note,targetId:string,all:Note[],action:"link"
 }
 export type KnowledgeDocument={note:Note;concept:ReviewConcept|null;title:string;body:string;tags:string[];heading:string};
 export type KnowledgeHit={document:KnowledgeDocument;score:number;terms:string[];excerpt:string};
-const tokens=(value:string)=>value.normalize("NFC").toLowerCase().match(/[\p{L}\p{N}]+/gu)??[];
+const tokens=(value:string):string[]=>value.normalize("NFC").toLowerCase().match(/[\p{L}\p{N}]+/gu)??[];
 const words=(v:string)=>new Set(tokens(v));
 export function buildKnowledgeDocuments(notes:Note[]):KnowledgeDocument[]{
     return notes.filter(n=>n.status==="active").flatMap<KnowledgeDocument>(note=>{
