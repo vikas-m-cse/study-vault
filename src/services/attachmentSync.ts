@@ -1,5 +1,6 @@
 import { supabase } from "../lib/supabase";
 import { CloudSyncError } from "./cloudSync";
+import { assertWorkspaceAccount } from "./workspaceScope";
 
 async function requireUserId(): Promise<string> {
     if (!supabase) throw new CloudSyncError("Supabase is not configured.");
@@ -7,6 +8,8 @@ async function requireUserId(): Promise<string> {
     if (error || !data.user) {
         throw new CloudSyncError("Sign in before synchronizing attachments.", { cause: error });
     }
+    try { assertWorkspaceAccount(data.user.id); }
+    catch (error) { throw new CloudSyncError("Attachment sync stopped because the signed-in account changed.", { cause: error }); }
     return data.user.id;
 }
 
