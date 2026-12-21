@@ -41,6 +41,9 @@ export type LearningEvent = {
   confidence: number;
   at: number;
   evidenceScore?: number;
+  /** Optional schedule details supplied by a spaced-review outcome. */
+  nextReviewAt?: number;
+  reviewLevel?: number;
 };
 
 const STORAGE_KEY = "studyvault-learning-core-v1";
@@ -126,6 +129,8 @@ export function recordLearningEvent(event: LearningEvent): ConceptMastery {
   const outcomeScore = event.outcome === "correct" ? 100 : event.outcome === "partial" ? 60 : 0;
   current.dimensionScores[dimension] = Math.round(oldScore * 0.65 + outcomeScore * 0.35);
   current.lastReviewedAt = event.at;
+  if (typeof event.nextReviewAt === "number" && Number.isFinite(event.nextReviewAt)) current.nextReviewAt = event.nextReviewAt;
+  if (typeof event.reviewLevel === "number" && Number.isFinite(event.reviewLevel)) current.bestLevel = Math.max(current.bestLevel, event.reviewLevel);
 
   mastery[event.conceptId] = current;
   write(STORAGE_KEY, mastery);
