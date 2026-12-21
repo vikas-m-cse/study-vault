@@ -167,7 +167,7 @@ export async function restoreCloudWorkspaceToLocal(): Promise<RestoreSummary> {
     for (const resource of cloudResources) {
         const path = resource.cloudFilePath;
         if (path) {
-            const file = await downloadResourceAttachment(path);
+            const file = await downloadResourceAttachment(path,resource.id);
             files.push({ id: resource.id, blob: file, name: file.name, mimeType: file.type });
             resources.push({ ...resource, hasFile: true });
             attachmentsDownloaded += 1;
@@ -271,7 +271,7 @@ export async function mergeCloudWorkspaceToLocal(): Promise<WorkspaceMergeSummar
     const storedResources: StoredResource[] = [];
     for (const resource of resources) {
         if (resource.cloudFilePath) {
-            const file = await downloadResourceAttachment(resource.cloudFilePath);
+            const file = await downloadResourceAttachment(resource.cloudFilePath,resource.id);
             preparedFiles.push({ id: resource.id, blob: file, name: file.name, mimeType: file.type || "application/octet-stream" });
             storedResources.push({ ...resource, hasFile: true });
         } else {

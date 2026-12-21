@@ -1,3 +1,4 @@
+import { safeWebUrl,validateNewAttachment } from "../services/resourceSafety";
 import { useModalFocus } from "../services/useModalFocus";
 
 import { useRef,useState } from "react";
@@ -86,7 +87,9 @@ export function AddResourceModal({
         const cleanTitle = title.trim();
 
         if (!cleanTitle || !subjectId) return;
-        if (type === "Link" && !url.trim()) return;
+        const safeUrl=type==="Link"?safeWebUrl(url):null;
+        if(type==="Link"&&!safeUrl){setSaveError("Enter a valid HTTP or HTTPS website URL without embedded credentials.");return;}
+        if(file&&file!==initialResource?.file&&["PDF","Document","Image"].includes(type)){try{validateNewAttachment(file,type as "PDF"|"Document"|"Image");}catch(error){setSaveError(error instanceof Error?error.message:"Invalid attachment.");return;}}
         if (type === "Note" && !content.trim()) return;
 
         // In edit mode file upload is optional (keep existing file if no new one chosen)
@@ -106,7 +109,7 @@ export function AddResourceModal({
                 : ["PDF", "Document", "Image"].includes(type) && initialResource?.file
                 ? { file: initialResource.file }
                 : {}),
-            ...(type === "Link" ? { url: url.trim() } : {}),
+            ...(type === "Link" && safeUrl ? { url: safeUrl } : {}),
             ...(type === "Note" ? { content: content.trim() } : {}),
         };
 
@@ -297,7 +300,7 @@ export function AddResourceModal({
                                     ? ".pdf,application/pdf"
                                     : type === "Image"
                                     ? "image/*"
-                                    : ".doc,.docx,.odt,.txt,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
+                                    : ".pdf,.doc,.docx,.odt,.txt,.rtf,.ppt,.pptx,.xls,.xlsx,.csv"
                             }
                             onChange={(event) =>
                                 setFile(event.target.files?.[0] ?? null)
@@ -305,6 +308,7 @@ export function AddResourceModal({
                                 required={!isEditing}
                             hidden
                         />
+                        <p style={{fontSize:12,color:"#526574",margin:"4px 0"}}>Up to 100 MB. PDFs open in the reader; other files download for use in a trusted external application.</p>
                     </>
                 )}
 

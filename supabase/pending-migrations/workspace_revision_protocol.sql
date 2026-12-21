@@ -42,14 +42,19 @@ $$;
 create trigger workspace_revision_guard before insert or update on public.workspace_records
 for each row execute function public.guard_workspace_revision();
 revoke all on function public.guard_workspace_revision() from public, anon;
-revoke delete on public.workspace_records from public, anon, authenticated;
+-- All writes must go through the atomic compare-and-set function. RLS remains the read boundary.
+revoke insert, update, delete, truncate, references, trigger on public.workspace_records from public, anon, authenticated;
+grant select on public.workspace_records to authenticated;
+-- Keep private attachments bounded. Project/plan-level storage quotas may be lower.
+update storage.buckets set file_size_limit = 104857600 where id = 'studyvault-files';
 drop policy if exists "Users can delete their own workspace records" on public.workspace_records;
 
+-- SECURITY DEFINER is deliberately limited to this function; the JWT subject is checked before every row access.
 create function public.apply_workspace_mutation(
     p_account_id uuid, p_collection text, p_record_id text,
     p_expected_revision integer, p_data jsonb, p_deleted boolean, p_operation_id uuid
 ) returns jsonb
-language plpgsql security invoker set search_path = '' as $$
+language plpgsql security definer set search_path = '' as $
 declare
     owner_id uuid := auth.uid();
     current_row public.workspace_records%rowtype;
@@ -62,7 +67,8 @@ begin
        or p_deleted is null or p_data is null or p_collection is null
        or p_collection not in ('subjects','resources','notes','folders','timetable','timetable_completions','study_state')
        or (p_collection = 'study_state' and p_deleted)
-       or p_record_id is null or btrim(p_record_id) = '' then
+       or p_record_id is null or btrim(p_record_id) = '' or length(p_record_id)>512
+       or octet_length(p_data::text)>8388608 then
         raise exception 'Invalid workspace mutation' using errcode = '22023';
     end if;
     payload := case when p_deleted then '{}'::jsonb else p_data end;
@@ -97,6 +103,6 @@ begin
     return jsonb_build_object('status','conflict','record',to_jsonb(current_row));
 end;
 $$;
-revoke all on function public.apply_workspace_mutation(uuid,text,text,integer,jsonb,boolean,uuid) from public, anon;
+revoke all on function public.apply_workspace_mutation(uuid,text,text,integer,jsonb,boolean,uuid) from public, anon, authenticated;
 grant execute on function public.apply_workspace_mutation(uuid,text,text,integer,jsonb,boolean,uuid) to authenticated;
 commit;

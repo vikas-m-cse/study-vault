@@ -73,7 +73,7 @@ export default function AuthScreen() {
         setMessage("");
         try {
             const { error: authError } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-                redirectTo: window.location.origin,
+                redirectTo: window.location.origin+"/?recovery=1",
             });
             if (authError) throw authError;
             setMessage("If an account exists for that email, a password reset link will be sent.");
@@ -118,7 +118,7 @@ export default function AuthScreen() {
                                 <label htmlFor="auth-password">Password</label>
                                 {mode === "login" && <button type="button" className="auth-text-button" onClick={handlePasswordReset} disabled={busy}>Forgot password?</button>}
                             </div>
-                            <input id="auth-password" type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} value={password} onChange={(event) => setPassword(event.target.value)} placeholder="At least 8 characters" minLength={8} required />
+                            <input id="auth-password" type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} value={password} onChange={(event) => setPassword(event.target.value)} placeholder={mode==="signup"?"At least 12 characters":"Your password"} minLength={mode==="signup"?12:undefined} required />
                             {error && <p className="auth-error" role="alert">{error}</p>}
                             {message && <p className="auth-success" role="status">{message}</p>}
                             <button className="auth-submit" type="submit" disabled={busy}>{busy ? "Please wait…" : mode === "login" ? "Sign in" : "Create account"}</button>

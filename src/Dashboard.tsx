@@ -1,3 +1,4 @@
+import { downloadAttachment,openWebResource } from "./services/resourceSafety";
 import { useEffect,useState } from "react";
 import { ArrowRight,BookOpen,BrainCircuit,CalendarDays,ChevronRight,FileText,FolderOpen,Plus,Timer,TrendingUp,ClipboardList } from "lucide-react";
 import type { Resource } from "./types/resource";
@@ -6,7 +7,7 @@ import type { AnalyticsResult } from "./services/analyticsCore";
 import { isPdfResource } from "./services/documentCore";
 import { NoteViewer } from "./components/NoteViewer";
 
-type Props={resources:Resource[];subjects:Subject[];onAddResource:()=>void;onOpenReview:(ids?:string[])=>void;onOpenPdf?:(id:string)=>void;onOpenPlanner?:()=>void;onOpenFocus?:()=>void;onOpenExam?:(subjectId?:number,topicId?:string)=>void;onOpenProgress?:()=>void;onOpenResources?:()=>void;onOpenSubject?:(id:number)=>void;onOpenNotes?:()=>void};
+type Props={resources:Resource[];subjects:Subject[];onAddResource:()=>void;onOpenReview:(ids?:string[])=>void;onOpenPdf?:(id:string)=>void;onOpenPlanner?:()=>void;onOpenFocus?:()=>void;onOpenExam?:(subjectId?:number,topicId?:string)=>void;onOpenProgress?:()=>void;onOpenResources?:(id?:string)=>void;onOpenSubject?:(id:number)=>void;onOpenNotes?:()=>void};
 export default function Dashboard({resources,subjects,onAddResource,onOpenReview,onOpenPdf,onOpenPlanner,onOpenFocus,onOpenExam,onOpenProgress,onOpenResources,onOpenSubject,onOpenNotes}:Props){
     const [result,setResult]=useState<AnalyticsResult|null>(null);
     const [loading,setLoading]=useState(true);
@@ -23,9 +24,8 @@ export default function Dashboard({resources,subjects,onAddResource,onOpenReview
         setResourceIssue("");
         if(isPdfResource(resource)&&onOpenPdf){onOpenPdf(resource.id);return;}
         if(resource.type==="Note"){setViewingNote(resource);return;}
-        if(resource.file){const url=URL.createObjectURL(resource.file);window.open(url,"_blank","noopener,noreferrer");window.setTimeout(()=>URL.revokeObjectURL(url),60_000);return;}
-        if(resource.url){try{const url=new URL(resource.url);if(["http:","https:"].includes(url.protocol)){window.open(url.href,"_blank","noopener,noreferrer");return;}}catch{/* unavailable */}}
-        if(onOpenResources){onOpenResources();return;}
+        try{if(resource.file){downloadAttachment(resource.file,resource.file.name);return;}if(resource.url){openWebResource(resource.url);return;}}catch(error){setResourceIssue(error instanceof Error?error.message:"Could not open this resource.");return;}
+        if(onOpenResources){onOpenResources(resource.id);return;}
         setResourceIssue("This resource is unavailable on this device. Open My Resources to recover or edit it.");
     };
     const metric=(n:number|null)=>loading?"…":n===null?"—":String(n);
@@ -49,7 +49,7 @@ export default function Dashboard({resources,subjects,onAddResource,onOpenReview
                 </div>
             </section>
             <div className="ws-home-grid">
-                <section className="ws-panel"><div className="ws-section-heading"><div><h2>Recent resources</h2><p>{resources.length} in your library</p></div>{onOpenResources&&<button type="button" className="ws-link-button" onClick={onOpenResources}>View all <ChevronRight size={16}/></button>}</div>
+                <section className="ws-panel"><div className="ws-section-heading"><div><h2>Recent resources</h2><p>{resources.length} in your library</p></div>{onOpenResources&&<button type="button" className="ws-link-button" onClick={()=>onOpenResources()}>View all <ChevronRight size={16}/></button>}</div>
                     {resourceIssue&&<div role="alert" className="ws-notice is-error">{resourceIssue}</div>}
                     {recent.length?<ul className="ws-list">{recent.map(resource=><li key={resource.id}><button type="button" className="ws-list-row" onClick={()=>open(resource)}><span className="ws-list-icon"><FolderOpen size={19}/></span><span><strong>{resource.title}</strong><small>{resource.type} · {subjects.find(s=>s.id===resource.subjectId)?.name??"Unassigned"}</small></span><ChevronRight size={17}/></button></li>)}</ul>:<div className="ws-empty"><FolderOpen size={27}/><p>Add a lecture, PDF, link or note to get started.</p><button type="button" className="ws-secondary" onClick={onAddResource}><Plus size={17}/> Add resource</button></div>}
                 </section>

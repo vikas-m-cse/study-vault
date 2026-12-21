@@ -25,7 +25,17 @@ begin
     begin
         update public.workspace_records set data='{}' where record_id='n';
         raise exception 'legacy write accepted';
-    exception when invalid_parameter_value then null;
+    exception when insufficient_privilege then null;
+    end;
+    begin
+        update public.workspace_records set revision=4,last_operation_id='99999999-9999-4999-8999-999999999999',data='{"title":"bypass"}',deleted_at=null where record_id='n';
+        raise exception 'direct revision bypass accepted';
+    exception when insufficient_privilege then null;
+    end;
+    begin
+        insert into public.workspace_records(user_id,collection,record_id,data,revision,last_operation_id) values(owner_id,'notes','bypass','{}',1,op3);
+        raise exception 'direct insert accepted';
+    exception when insufficient_privilege then null;
     end;
     begin
         delete from public.workspace_records where record_id='n';

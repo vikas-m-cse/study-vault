@@ -147,7 +147,7 @@ export async function acceptCloudVersion(change: IncomingChange): Promise<void> 
     const row = await verifyRemote(change);
     const remoteValue = row.data as Record<string, unknown>;
     const path = row.collection === "resources" && !row.deleted_at && typeof remoteValue.cloudFilePath === "string" ? remoteValue.cloudFilePath : null;
-    const file = path ? await downloadResourceAttachment(path) : null;
+    const file = path ? await downloadResourceAttachment(path,row.record_id) : null;
     if (path) await verifyRemote(change);
     assertWorkspaceLease(change.accountId);
     const db = await openStudyVaultDB();

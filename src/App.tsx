@@ -1,3 +1,6 @@
+import PasswordRecoveryScreen from "./components/PasswordRecoveryScreen";
+import { recoveryRequested,verifiedRecoveryAccount,markVerifiedRecovery,clearRecovery } from "./services/passwordRecovery";
+import { downloadAttachment,openWebResource } from "./services/resourceSafety";
 
 import { useState, useEffect, useCallback, useRef, useSyncExternalStore, lazy, Suspense } from "react";
 import type { Session } from "@supabase/supabase-js";
@@ -98,6 +101,9 @@ function App() {
     const [session, setSession] = useState<Session | null>(null);
     const [authLoading, setAuthLoading] = useState(Boolean(supabase));
     const [scopeError, setScopeError] = useState<string | null>(null);
+    const [recoveryRoute,setRecoveryRoute]=useState(recoveryRequested);
+    const [recoveryAccount,setRecoveryAccount]=useState(verifiedRecoveryAccount);
+    const recoveryActive=useRef(recoveryRoute);
 
     useEffect(() => {
         if (!supabase) return;
@@ -115,7 +121,7 @@ function App() {
                 return;
             }
             try {
-                if (nextSession) bindWorkspaceAccount(nextSession.user.id);
+                if (nextSession&&!recoveryActive.current) bindWorkspaceAccount(nextSession.user.id);
                 setSession(nextSession);
                 setAuthLoading(false);
             } catch (error) {
@@ -125,7 +131,8 @@ function App() {
             }
         }
 
-        const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+        const { data: { subscription } } = supabase.auth.onAuthStateChange((event, nextSession) => {
+            if(event==="PASSWORD_RECOVERY"&&nextSession){recoveryActive.current=true;markVerifiedRecovery(nextSession.user.id);setRecoveryRoute(true);setRecoveryAccount(nextSession.user.id);}
             observedAuthEvent = true;
             applySession(nextSession);
         });
@@ -147,6 +154,24 @@ function App() {
 
     if (scopeError) return <div className="app-layout"><div className="app-loading"><p role="alert">{scopeError}</p><button type="button" onClick={() => window.location.reload()}>Reload StudyVault</button></div></div>;
     if (authLoading) return <div className="app-layout"><div className="app-loading"><p>Checking your StudyVault session…</p></div></div>;
+    if(recoveryRoute){
+        const verified=Boolean(session&&recoveryAccount===session.user.id&&supabase);
+        return <PasswordRecoveryScreen email={session?.user.email} verified={verified}
+            onUpdate={async password=>{
+                if(!verified||!supabase||!session)throw new Error("Recovery session unavailable.");
+                const {data,error}=await supabase.auth.getUser();
+                if(error||data.user?.id!==session.user.id)throw new Error("Recovery account changed.");
+                const updated=await supabase.auth.updateUser({password});if(updated.error)throw updated.error;
+            }}
+            onExit={async()=>{
+                // Remove the intent before sign-out triggers a reload. If sign-out fails,
+                // restore the verified intent and keep the recovery gate closed.
+                clearRecovery();
+                try{if(supabase&&session){const result=await supabase.auth.signOut({scope:verified?"global":"local"});if(result.error)throw result.error;}}
+                catch(error){if(recoveryAccount)markVerifiedRecovery(recoveryAccount);throw error;}
+                window.location.replace(window.location.origin+"/");
+            }}/>;
+    }
     if (!isSupabaseConfigured || !session) return <AuthScreen />;
 
     return (
@@ -506,19 +531,11 @@ function WorkspaceApp({ session }: { session: Session }) {
         if (!resource) return;
         if (isPdfResource(resource)) { openPdf(id); return; }
 
-        // Open files and external links directly in the user gesture so the
-        // browser does not treat the new tab as a popup. Notes open in-app.
-        if (resource.type !== "Note" && resource.file) {
-            const fileUrl = URL.createObjectURL(resource.file);
-            window.open(fileUrl, "_blank", "noopener,noreferrer");
-            window.setTimeout(() => URL.revokeObjectURL(fileUrl), 60_000);
-            return;
-        }
-        if (resource.type !== "Note" && resource.url) {
-            window.open(resource.url, "_blank", "noopener,noreferrer");
-            return;
-        }
-
+        // External navigation and downloads occur only in the user's gesture.
+        try{
+            if(resource.type!=="Note"&&resource.file){downloadAttachment(resource.file,resource.file.name);return;}
+            if(resource.type!=="Note"&&resource.url){openWebResource(resource.url);return;}
+        }catch(error){setMigrationMessage(error instanceof Error?error.message:"Could not open this resource.");return;}
         setResourceTargetId(id);
         navigate("My Resources");
     }, [resources, navigate, openPdf]);
@@ -625,7 +642,7 @@ function WorkspaceApp({ session }: { session: Session }) {
                             onOpenFocus={()=>navigate("Focus Cockpit")}
                             onOpenExam={(subjectId,topicId)=>{setExamFocus(subjectId!==undefined&&topicId?{subjectId,topicId}:null);navigate("Exam Prep");}}
                             onOpenProgress={()=>navigate("Progress")}
-                            onOpenResources={()=>navigate("My Resources")}
+                            onOpenResources={(id)=>{setResourceTargetId(id??null);navigate("My Resources");}}
                             onOpenSubject={id=>{setSubjectTargetId(id);navigate("Subjects");}}
                             onOpenNotes={()=>navigate("Notes")}
                             onOpenPdf={openPdf}
