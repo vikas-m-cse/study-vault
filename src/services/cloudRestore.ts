@@ -1,3 +1,4 @@
+import { workspaceStorage } from "./workspaceScope";
 import type { Subject } from "../Subjects";
 import type { Resource } from "../types/resource";
 import type { Note, Folder } from "../types/note";
@@ -141,8 +142,8 @@ export async function restoreCloudWorkspaceToLocal(): Promise<RestoreSummary> {
     // Timetable data lives in localStorage, outside the IndexedDB stores above.
     // Refuse to overwrite either key, even if the IndexedDB workspace is empty.
     try {
-        if (localStorage.getItem(TIMETABLE_PLAN_KEY) !== null ||
-            localStorage.getItem(TIMETABLE_COMPLETION_KEY) !== null) {
+        if (workspaceStorage.getItem(TIMETABLE_PLAN_KEY) !== null ||
+            workspaceStorage.getItem(TIMETABLE_COMPLETION_KEY) !== null) {
             throw new Error("This device already has local timetable data. Restore stopped to protect it. Back it up or clear it deliberately before restoring.");
         }
     } catch (error) {
@@ -179,17 +180,37 @@ export async function restoreCloudWorkspaceToLocal(): Promise<RestoreSummary> {
         tx.onerror = () => reject(tx.error ?? new Error("Cloud restore failed."));
         tx.onabort = () => reject(tx.error ?? new Error("Cloud restore was cancelled."));
     });
-    for (const value of subjects) tx.objectStore(STORE_SUBJECTS).put(value);
-    for (const value of resources) tx.objectStore(STORE_RESOURCES).put(value);
-    for (const value of files) tx.objectStore(STORE_FILES).put(value);
-    for (const value of notes) tx.objectStore(STORE_NOTES).put(value);
-    for (const value of folders) tx.objectStore(STORE_FOLDERS).put(value);
-    await complete;
+    try {
+        // Recheck within the write transaction after potentially long downloads.
+        const currentCounts = await Promise.all([STORE_SUBJECTS, STORE_RESOURCES, STORE_FILES, STORE_NOTES, STORE_FOLDERS]
+            .map(name => new Promise<number>((resolve, reject) => {
+                const request = tx.objectStore(name).count();
+                request.onsuccess = () => resolve(request.result);
+                request.onerror = () => reject(request.error);
+            })));
+        if (currentCounts.some(count => count > 0) ||
+            workspaceStorage.getItem(TIMETABLE_PLAN_KEY) !== null ||
+            workspaceStorage.getItem(TIMETABLE_COMPLETION_KEY) !== null) {
+            throw new Error("New local workspace data appeared during the download. Restore stopped without overwriting it.");
+        }
+        for (const value of subjects) tx.objectStore(STORE_SUBJECTS).add(value);
+        for (const value of resources) tx.objectStore(STORE_RESOURCES).add(value);
+        for (const value of files) tx.objectStore(STORE_FILES).add(value);
+        for (const value of notes) tx.objectStore(STORE_NOTES).add(value);
+        for (const value of folders) tx.objectStore(STORE_FOLDERS).add(value);
+        await complete;
+    } catch (error) {
+        try { tx.abort(); } catch { /* Transaction already finished. */ }
+        await complete.catch(() => undefined);
+        throw error;
+    }
 
     const plan = byCollection.get("timetable")!.find((row) => row.record_id === "plan" && !row.deleted_at);
     const completions = byCollection.get("timetable_completions")!.find((row) => row.record_id === "by-date" && !row.deleted_at);
-    if (plan) localStorage.setItem(TIMETABLE_PLAN_KEY, JSON.stringify(plan.data));
-    if (completions) localStorage.setItem(TIMETABLE_COMPLETION_KEY, JSON.stringify(completions.data));
+    const restorePlan = Boolean(plan && workspaceStorage.getItem(TIMETABLE_PLAN_KEY) === null);
+    const restoreCompletions = Boolean(completions && workspaceStorage.getItem(TIMETABLE_COMPLETION_KEY) === null);
+    if (restorePlan && plan) workspaceStorage.setItem(TIMETABLE_PLAN_KEY, JSON.stringify(plan.data));
+    if (restoreCompletions && completions) workspaceStorage.setItem(TIMETABLE_COMPLETION_KEY, JSON.stringify(completions.data));
 
     return {
         restored: {
@@ -197,8 +218,8 @@ export async function restoreCloudWorkspaceToLocal(): Promise<RestoreSummary> {
             resources: resources.length,
             notes: notes.length,
             folders: folders.length,
-            timetable: plan ? 1 : 0,
-            timetable_completions: completions ? 1 : 0,
+            timetable: restorePlan ? 1 : 0,
+            timetable_completions: restoreCompletions ? 1 : 0,
         },
         attachmentsDownloaded,
     };
@@ -285,7 +306,7 @@ export async function mergeCloudWorkspaceToLocal(): Promise<WorkspaceMergeSummar
 
     const plan = active("timetable").find((row) => row.record_id === "plan");
     const completions = active("timetable_completions").find((row) => row.record_id === "by-date");
-    if (plan && localStorage.getItem(TIMETABLE_PLAN_KEY) === null) { localStorage.setItem(TIMETABLE_PLAN_KEY, JSON.stringify(plan.data)); added.timetable = 1; }
-    if (completions && localStorage.getItem(TIMETABLE_COMPLETION_KEY) === null) { localStorage.setItem(TIMETABLE_COMPLETION_KEY, JSON.stringify(completions.data)); added.timetable_completions = 1; }
+    if (plan && workspaceStorage.getItem(TIMETABLE_PLAN_KEY) === null) { workspaceStorage.setItem(TIMETABLE_PLAN_KEY, JSON.stringify(plan.data)); added.timetable = 1; }
+    if (completions && workspaceStorage.getItem(TIMETABLE_COMPLETION_KEY) === null) { workspaceStorage.setItem(TIMETABLE_COMPLETION_KEY, JSON.stringify(completions.data)); added.timetable_completions = 1; }
     return { added, attachmentsDownloaded: preparedFiles.length };
 }
