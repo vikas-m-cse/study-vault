@@ -108,3 +108,6 @@
   #workspace-main :is(.page-heading,.notes-page-heading,.review-v2-header,.tt2-header,.focus-page-heading,.ap-heading,.ex-header,.doc-header,.sa-header,.kn-heading,.la-header) h1{font-size:clamp(27px,7vw,34px)!important}
   #workspace-main .resources-page .content-card{padding:14px!important}
 }
+
+/* Subject-specific actions belong beside the subject, not twice in the global bar. */
+@media(max-width:620px){.ws-topbar-subjects .ws-location{flex:1 1 auto}.ws-topbar-subjects .ws-top-actions{width:auto;flex:0 0 auto}.ws-topbar-subjects .ws-search-button{width:44px;flex:none;justify-content:center;padding:8px}.ws-topbar-subjects .ws-search-button span,.ws-topbar-subjects .ws-search-button kbd{display:none}.ws-topbar-subjects{flex-wrap:nowrap}}

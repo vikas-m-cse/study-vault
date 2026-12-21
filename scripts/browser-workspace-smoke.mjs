@@ -91,7 +91,7 @@ try{
     if(engine==="chromium"){
         await page.setViewportSize({width:1440,height:900});
         const nav=page.getByRole("navigation",{name:"Workspace navigation"});
-        await nav.getByRole("button",{name:"Notes",exact:true,level:1}).click();
+        await nav.getByRole("button",{name:"Notes",exact:true}).click();
         await page.getByRole("button",{name:"New note",exact:true}).first().click();
         await page.getByRole("textbox",{name:"Note title"}).fill("Offline browser verification");
         await page.locator(".tiptap[contenteditable=true]").fill("A scheduler chooses the next runnable process.");
@@ -100,7 +100,7 @@ try{
         await context.setOffline(true);
         await collectPolicy();await page.reload();
         await page.getByRole("heading",{name:"Build knowledge that stays."}).waitFor({timeout:20000});
-        await nav.getByRole("button",{name:"Notes",exact:true,level:1}).click();
+        await nav.getByRole("button",{name:"Notes",exact:true}).click();
         await page.getByText("Offline browser verification",{exact:true}).first().waitFor();
         await page.getByText("Offline browser verification",{exact:true}).first().click();
         assert.match(await page.locator(".tiptap[contenteditable=true]").innerText(),/A scheduler chooses the next runnable process/);
@@ -135,7 +135,7 @@ try{
         await page.getByText("1 matching pages",{exact:true}).waitFor();
         await page.screenshot({path:"artifacts/workspace-ux/pdf-browser.png",fullPage:true});
         console.log("Browser PDF rendering, bookmark, indexing, search and unsafe link rejection passed.");
-        await nav.getByRole("button",{name:"Subjects",exact:true,level:1}).click();
+        await nav.getByRole("button",{name:"Subjects",exact:true}).click();
         await page.getByRole("heading",{name:"Subjects",exact:true,level:1}).waitFor();
         await verifyReflow("subjects overview desktop");
         await page.screenshot({path:"artifacts/workspace-ux/subjects-desktop.png",fullPage:true});
@@ -163,7 +163,7 @@ try{
         await page.locator(".tiptap[contenteditable=true]").fill("Congruences and modular arithmetic.");
         await page.getByText("Saved locally",{exact:true}).waitFor();
         await page.screenshot({path:"artifacts/workspace-ux/notes-desktop.png",fullPage:true});
-        await nav.getByRole("button",{name:"Subjects",exact:true,level:1}).click();
+        await nav.getByRole("button",{name:"Subjects",exact:true}).click();
         await page.getByRole("button",{name:"Open Mathematics"}).click();
         await page.getByRole("button",{name:"Open note Mathematics review"}).waitFor();
         await page.getByRole("button",{name:/Notes\s*1/}).click();

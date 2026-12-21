@@ -17,6 +17,7 @@ type Props = {
     onOpenResource?: (resourceId: string) => void;
     onOpenNote?: (noteId: string) => void;
     onAddResource?: (subjectId: number) => void;
+    onEnsureSubject?: (subjectId: number) => Promise<void>;
 };
 type MaterialFilter = "all" | "notes" | "resources";
 type Material = { id: string; title: string; description: string; kind: Resource["type"] | "Study note"; date: string; isNote: boolean };
@@ -43,7 +44,7 @@ function SubjectForm({ subject, onClose, onSave }: { subject?: Subject; onClose:
         </form>
     </div>;
 }
-export default function Subjects({ subjects, setSubjects, resources, focusSubjectId = null, onOpenResource, onOpenNote, onAddResource }: Props) {
+export default function Subjects({ subjects, setSubjects, resources, focusSubjectId = null, onOpenResource, onOpenNote, onAddResource, onEnsureSubject }: Props) {
     const [search, setSearch] = useState("");
     const [form, setForm] = useState<"add" | Subject | null>(null);
     const [view, setView] = useState<"grid" | "list">("grid");
@@ -97,11 +98,12 @@ export default function Subjects({ subjects, setSubjects, resources, focusSubjec
         try {
             const now = new Date().toISOString();
             const note: Note = { id: crypto.randomUUID(), title: "Untitled note", content: plainTextToTipTapDocument(""), plainText: "", subjectId, tags: [], pinned: false, favourite: false, status: "active", createdAt: now, updatedAt: now, linkedNoteIds: [] };
+            await onEnsureSubject?.(subjectId);
             await createNote(note);
-            await syncNote(note).catch(error => console.error("[StudyVault] Note saved locally; cloud sync pending:", error));
+            void syncNote(note).catch(error => console.error("[StudyVault] Note saved locally; cloud sync pending:", error));
             setNotes(current => [note, ...current]);
             onOpenNote(note.id);
-        } catch { setCreateIssue("The note could not be created on this device. Please retry."); }
+        } catch (error) { console.error("[StudyVault] Subject note creation failed:",error); setCreateIssue("The note could not be created on this device. Please retry."); }
         finally { setCreating(false); }
     }
     const formDialog = form && <SubjectForm key={form === "add" ? "add" : form.id} subject={form === "add" ? undefined : form} onClose={() => setForm(null)} onSave={saveSubject}/>;

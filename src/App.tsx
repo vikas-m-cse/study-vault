@@ -360,6 +360,7 @@ function WorkspaceApp({ session }: { session: Session }) {
     const [reviewReturnPage,setReviewReturnPage]=useState<"Study Planner"|"Progress"|"Dashboard">("Study Planner");
     const [plannedReviewIds, setPlannedReviewIds] = useState<string[] | null>(null);
 
+    const [subjectTargetId, setSubjectTargetId] = useState<number | null>(null);
     const navigate = useCallback((page: string) => {
         setMobileNav(false);
         if (page === activePage) return;
@@ -376,7 +377,6 @@ function WorkspaceApp({ session }: { session: Session }) {
     const [searchQuery, setSearchQuery] = useState("");
     const [notesTarget, setNotesTarget] = useState<{ noteId?: string; folderId?: string } | null>(null);
     const [resourceTargetId, setResourceTargetId] = useState<string | null>(null);
-    const [subjectTargetId, setSubjectTargetId] = useState<number | null>(null);
     const storageAvailable = isStorageAvailable();
 
     // null = still loading from IndexedDB
@@ -585,6 +585,22 @@ function WorkspaceApp({ session }: { session: Session }) {
         []
     );
 
+    // Starter subjects stay virtual until a user explicitly adds material to one.
+    // Adopt them at that point so noteStorage's subject relationship is valid.
+    async function ensureSubjectStored(id:number) {
+        const stored=await loadSubjects();
+        if(stored.some(subject=>subject.id===id))return;
+        if(!subjects?.some(subject=>subject.id===id)||stored.length||workspaceStorage.getItem(SUBJECTS_INITIALIZED_KEY)==="true")throw new Error("The selected subject has not been saved yet.");
+        const token=markLocalDraft("subjects");
+        try {
+            await saveSubjects(subjects);
+            workspaceStorage.setItem(SUBJECTS_INITIALIZED_KEY,"true");
+            previousSubjectsRef.current=subjects;
+            const syncing=syncSubjectChanges(subjects,stored);
+            void syncing.catch(error=>console.error("[StudyVault] Starter subjects stored locally; cloud sync pending:",error));
+        } finally { finishLocalDraft("subjects",token); }
+    }
+
     const handleSearchSelect = useCallback((result: SearchResult) => {
         setSearchQuery("");
         setIsSearchOpen(false);
@@ -673,6 +689,7 @@ function WorkspaceApp({ session }: { session: Session }) {
                             setSubjects={handleSetSubjects}
                             resources={resources}
                             focusSubjectId={subjectTargetId}
+                            onEnsureSubject={ensureSubjectStored}
                             onAddResource={(id)=>{setAddResourceSubjectId(id);setEditingResource(null);setIsAddResourceOpen(true);}}
                             onOpenResource={openMaterial}
                             onOpenNote={(id) => { setNotesTarget({ noteId: id }); navigate("Notes"); }}

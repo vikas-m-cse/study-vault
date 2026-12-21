@@ -24,6 +24,7 @@ try{
  await page.getByRole("button",{name:"Open Mathematics"}).click();
  await page.getByRole("heading",{name:"Mathematics",level:1}).waitFor();
  await page.locator(".sv-subject-detail-hero").getByRole("button",{name:"New note"}).click();
+ await page.getByRole("heading",{name:"Notes",level:1,exact:true}).waitFor();
  await page.getByRole("textbox",{name:"Note title"}).fill("Mathematics preview");
  await page.locator(".tiptap[contenteditable=true]").fill("A subject-specific note.");
  await page.getByText("Saved locally",{exact:true}).waitFor();
@@ -34,4 +35,4 @@ try{
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,"Mobile subject detail reflows.");
  assert.deepEqual(remote,[],"Preview must not contact real or synthetic Supabase servers.");
  console.log("Verified actual dashboard and persisted note in standalone preview; no remote cloud traffic.");
-}finally{await browser?.close();server.kill();}
+}catch(error){console.error(error);throw error;}finally{await browser?.close();server.kill();}
