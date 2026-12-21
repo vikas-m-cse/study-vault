@@ -68,7 +68,7 @@ Install dependencies:
 npm install
 ```
 
-Configure Supabase using a copy of `.env.example` named `.env.local`. The current app requires an authenticated Supabase session to open its local workspace; fully offline launch and account-scoped storage remain roadmap items.
+Configure Supabase using a copy of `.env.example` named `.env.local`. The current app requires an authenticated Supabase session to open its local workspace. Each account now has a separate browser database and study-settings namespace. Existing users can explicitly recover their previous local workspace without deleting the original. See [account-safe workspace and recovery](docs/account-safe-workspace.md) before upgrading; fully offline launch and conflict-safe multi-device synchronization remain roadmap items.
 
 Run locally:
 
