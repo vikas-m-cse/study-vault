@@ -68,7 +68,7 @@ describe("source-grounded assistant retrieval",()=>{
         expect(()=>parseProviderResponse({status:"completed",output:[{type:"message",status:"completed",content:[{type:"refusal",refusal:"Unable"}]}]},sources)).toThrow();
     });
     it("requires abstention to have no generated factual answer",()=>{
-        expect(validateAssistantAnswer({status:"insufficient",message:"Add relevant notes.",blocks:[]},req().sources)).toMatchObject({status:"insufficient"});
+        expect(validateAssistantAnswer({status:"insufficient",message:"Untrusted model-generated message.",blocks:[]},req().sources)).toMatchObject({status:"insufficient",message:"The approved excerpts do not adequately support a complete answer. Choose more relevant material or narrow the topic."});
         expect(()=>validateAssistantAnswer({...answer,status:"insufficient",message:"Not enough evidence."},req().sources)).toThrow();
     });
     it("saves reviewable draft content and exact PDF citations without linking changed notes",()=>{

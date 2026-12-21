@@ -26,7 +26,7 @@ export function validateAssistantAnswer(value:unknown,sources:EvidenceInput[]):A
     if(!record(value)||!keys(value,["status","message","blocks"])||(value.status!=="answered"&&value.status!=="insufficient")||!text(value.message,0,500)||!Array.isArray(value.blocks))throw new Error("Invalid assistant response.");
     if(value.status==="insufficient"){
         if(value.blocks.length||!value.message.trim())throw new Error("Insufficient-evidence responses must not include an answer.");
-        return value as AssistantAnswer;
+        return {status:"insufficient",message:"The approved excerpts do not adequately support a complete answer. Choose more relevant material or narrow the topic.",blocks:[]};
     }
     if(value.message!==""||value.blocks.length<1||value.blocks.length>5)throw new Error("Every answer must use grounded blocks.");
     const byId=new Map(sources.map(s=>[s.id,s.text]));

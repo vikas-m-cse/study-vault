@@ -10,7 +10,7 @@ import { syncNote } from "./services/cloudAutoSync";
 import { availableSources, retrieveEvidence, buildAssistantRequest, noteSourceStillMatches, MAX_SELECTED, type Evidence, type LocalSource, type RetrievalResult } from "./services/assistantRetrieval";
 import { assistantRemoteEnabled, requestAssistant } from "./services/assistantClient";
 import { reviewedAssistantNote } from "./services/assistantStudy";
-import { MAX_QUESTION, type AssistantAnswer, type AssistantMode } from "../supabase/functions/_shared/studyAssistantProtocol.ts";
+import { MAX_QUESTION, type AssistantAnswer, type AssistantMode, type Citation } from "../supabase/functions/_shared/studyAssistantProtocol.ts";
 import "./assistant.css";
 
 type Props={resources:Resource[];subjects:Subject[];onOpenNote:(id:string)=>void;onOpenDocument:(source:PdfSourceRef)=>void;onOpenDocuments:()=>void};
@@ -94,6 +94,9 @@ export default function StudyAssistant({resources,subjects,onOpenNote,onOpenDocu
             onOpenNote(id);
         }catch(e){setIssue(errorMessage(e,"Source note unavailable."));}
     }
+    function citationLinks(citations:Citation[],evidence:Evidence[]){
+        return <div className="sa-citations">{citations.map((cite,n)=>{const e=evidence.find(item=>item.id===cite.id)!;return <div key={n}><button className="sa-link" type="button" onClick={()=>void openSource(e)} disabled={Boolean(busy)}>{cite.id} · {e.title} <ArrowUpRight size={13}/></button><blockquote>{cite.quote}</blockquote></div>;})}</div>;
+    }
     async function generate(){
         if(!result||!consent||!assistantRemoteEnabled||busy||!approvedEvidence.length)return;
         const snapshot=[...approvedEvidence],request=buildAssistantRequest(result.mode,result.question,snapshot);
@@ -141,7 +144,7 @@ export default function StudyAssistant({resources,subjects,onOpenNote,onOpenDocu
                     </div></>}
                 </section>}
                 {answer&&<section className="sa-panel sa-answer" aria-live="polite"><div className="sa-row"><h2>{answer.value.status==="insufficient"?"More evidence needed":"AI study draft"}</h2><span className="sa-muted">Quote provenance checked</span></div>
-                    {answer.value.status==="insufficient"?<p>{answer.value.message}</p>:<><p className="sa-warning">Every displayed citation is an exact quote from your approved excerpts. That does not establish that the AI's explanation or answer is true. Review it against your original material.</p>{answer.value.blocks.map((b,i)=><article className="sa-answer-block" key={i}><h3>{b.title}</h3>{answer.mode==="practice"?<details><summary>Reveal reference answer</summary><p>{b.body}</p></details>:<p>{b.body}</p>}<div className="sa-citations">{b.citations.map((cite,n)=>{const e=answer.evidence.find(e=>e.id===cite.id)!;return <div key={n}><button className="sa-link" type="button" onClick={()=>void openSource(e)} disabled={Boolean(busy)}>{cite.id} · {e.title} <ArrowUpRight size={13}/></button><blockquote>{cite.quote}</blockquote></div>;})}</div></article>)}
+                    {answer.value.status==="insufficient"?<p>{answer.value.message}</p>:<><p className="sa-warning">Every displayed citation is an exact quote from your approved excerpts. That does not establish that the AI's explanation or answer is true. Review it against your original material.</p>{answer.value.blocks.map((b,i)=><article className="sa-answer-block" key={i}><h3>{b.title}</h3>{answer.mode==="practice"?<details><summary>Reveal reference answer and citations</summary><p>{b.body}</p>{citationLinks(b.citations,answer.evidence)}</details>:<><p>{b.body}</p>{citationLinks(b.citations,answer.evidence)}</>}</article>)}
                     <form className="sa-form sa-save" onSubmit={save}><h3>Save as an editable study note</h3><label className="sa-field">Draft title<input value={draftTitle} maxLength={160} required disabled={Boolean(busy)||Boolean(saved)} onChange={e=>setDraftTitle(e.target.value)}/></label><label className="sa-check"><input type="checkbox" checked={reviewed} disabled={Boolean(busy)||Boolean(saved)} onChange={e=>setReviewed(e.target.checked)}/><span>I reviewed this draft and its citations against the source material.</span></label>{saved?<button className="sa-button" type="button" onClick={()=>onOpenNote(saved)}>Open saved note <ArrowUpRight size={15}/></button>:<button className="sa-primary" type="submit" disabled={!reviewed||!draftTitle.trim()||Boolean(busy)}>{busy==="save"?"Saving…":"Save reviewed draft"}</button>}</form></>}
                 </section>}
             </div>
