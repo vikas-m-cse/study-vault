@@ -68,4 +68,9 @@ Versioned syllabus/question bank, retrieval practice, timed mock exams, immutabl
 
 ### Intelligent knowledge foundation (implemented in cumulative draft)
 
-Content-versioned review identity, explicit legacy recovery, directed note connections/backlinks, accessible focused knowledge map and local weighted passage retrieval. See [design and migration](intelligent-knowledge-system.md). PDF annotations, embeddings and source-grounded generative assistance remain separate milestones.
+Content-versioned review identity, explicit legacy recovery, directed note connections/backlinks, accessible focused knowledge map and local weighted passage retrieval. See [design and migration](intelligent-knowledge-system.md). Embeddings and source-grounded generative assistance remain separate milestones.
+
+
+### Document intelligence (implemented in cumulative draft)
+
+Local PDF.js reader, page-level annotations, revision-verified PDF search, quote-anchored references and passage-to-note/question learning workflows. See [design and limits](document-intelligence.md). OCR, complex-PDF browser acceptance, cross-device annotation sync and semantic retrieval remain separate work.

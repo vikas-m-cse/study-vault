@@ -116,3 +116,8 @@ Build syllabus topics and reusable question banks, practise with corrective feed
 ### Intelligent knowledge system
 
 Versioned source identities prevent moved/edited note sections from inheriting unrelated review scores. Inspect and explicitly recover eligible legacy history; connect notes and backlinks, navigate focused maps and search actual note passages. See [architecture and migration](docs/intelligent-knowledge-system.md).
+
+
+### Document intelligence
+
+Read PDFs inside StudyVault, bookmark pages, capture highlighted source passages, search verified page text, and turn them into source-linked notes or written recall questions. Exact file fingerprints prevent citations and highlights from attaching to a changed document. See [document intelligence design, limits and privacy](docs/document-intelligence.md).

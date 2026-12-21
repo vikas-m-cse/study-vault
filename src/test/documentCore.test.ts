@@ -74,7 +74,7 @@ describe("PDF document intelligence",()=>{
         }finally{vi.unstubAllGlobals();}
     });
     it("persists note citations and immutable exam question source metadata",async()=>{
-        const n=passageNote(source,"Second law",1,"note",new Date(now).toISOString());
+        const n=passageNote(source,"Second law",undefined,"note",new Date(now).toISOString());
         expect(n.plainText).toBe(passage);await createNote(n);
         expect((await getAllNotes()).find(note=>note.id==="note")?.documentSources).toEqual([source]);
         const state=addPassageQuestion(upsertTopic(emptyExamState(),topic),source,topic.id,1,"Explain Newton's second law.","q");
