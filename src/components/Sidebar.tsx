@@ -9,6 +9,7 @@ import {
     TrendingUp,
     CalendarDays,
     CalendarCheck,
+    ClipboardList,
     Timer,
     Settings,
     Library,
@@ -51,6 +52,10 @@ const navigationItems = [
     {
         label: "Study Planner",
         icon: CalendarCheck,
+    },
+    {
+        label: "Exam Prep",
+        icon: ClipboardList,
     },
     {
         label: "Focus Cockpit",

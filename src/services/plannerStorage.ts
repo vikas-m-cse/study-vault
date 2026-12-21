@@ -1,3 +1,5 @@
+import { loadExamState } from "./examStorage";
+import { subjectSignals, type ExamSubjectSignal } from "./examCore";
 import { workspaceStorage } from "./workspaceScope";
 import { emptyPlannerState, validDateKey, REVIEW_MINUTES, MAX_DAILY_MINUTES, localDateKey, type PlannerState, type PlannerConcept, type TimetableBlock } from "./adaptivePlanner";
 import { buildReviewConcepts, type ReviewSchedule } from "./reviewSession";
@@ -40,7 +42,7 @@ export function savePlannerState(state: PlannerState): void {
     workspaceStorage.setItem(PLANNER_KEY,JSON.stringify(state));
 }
 
-export type PlannerEvidence = { concepts: PlannerConcept[]; timetable: TimetableBlock[] | null; reviewedEstimateByDate: Record<string,number> };
+export type PlannerEvidence = { concepts: PlannerConcept[]; timetable: TimetableBlock[] | null; reviewedEstimateByDate: Record<string,number>; examSignals?: ExamSubjectSignal[]; examEvidenceUnavailable?: boolean };
 export async function loadPlannerEvidence(now = Date.now()): Promise<PlannerEvidence> {
     const notes = (await getAllNotes()).filter(note=>note.status==="active");
     const raw = workspaceStorage.getItem(REVIEW_KEY);
@@ -83,5 +85,6 @@ export async function loadPlannerEvidence(now = Date.now()): Promise<PlannerEvid
         if (!Array.isArray(parsed) || !parsed.every(block=>record(block)&&typeof block.start==="string"&&typeof block.end==="string"&&typeof block.category==="string"&&["everyday","weekdays","weekend"].includes(String(block.days)))) throw new Error("Saved timetable could not be read.");
         timetable=parsed as TimetableBlock[];
     }
-    return {concepts,timetable,reviewedEstimateByDate};
+    try { return {concepts,timetable,reviewedEstimateByDate,examSignals:subjectSignals(loadExamState())}; }
+    catch { return {concepts,timetable,reviewedEstimateByDate,examEvidenceUnavailable:true}; }
 }

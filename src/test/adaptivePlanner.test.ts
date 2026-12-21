@@ -123,3 +123,13 @@ describe("adaptive workload planner",()=>{
         expect(plan.goals.find(g=>g.goal.id==="done")?.capacityShortfall).toBe(0);
     });
 });
+
+it("connects current exam evidence to real planned sessions without adding extra time",()=>{
+    const initial=state(60);initial.goals=[goal({targetMinutes:300})];
+    const plan=run({state:initial,examSignals:[{subjectId:1,answered:4,correct:1,retryCount:3,topicId:"t",topicTitle:"Force",topicReason:"retry"}]});
+    const session=plan.days.flatMap(d=>d.sessions).find(s=>s.kind==="study");
+    expect(session).toMatchObject({recommendedTopicId:"t",recommendedTopicTitle:"Force"});
+    expect(session?.reason).toContain("exam MCQs 1/4");
+    expect(session?.reason).toContain("Retry Force");
+    expect(plan.days.every(d=>d.planned+d.logged+d.reviewedEstimate<=d.capacity)).toBe(true);
+});

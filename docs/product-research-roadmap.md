@@ -59,3 +59,8 @@ These are feature benchmarks, not an instruction to copy another product's inter
 3. Before a release, run build, lint and the full test suite; verify a browser preview using test data.
 4. Measure real outcomes, not vanity metrics: success completing a study task, recovery after interruption, zero silent data loss, review workload, usability and delayed retrieval performance.
 5. Keep the experience original; add features only when they advance the learning loop.
+
+
+### Exam preparation intelligence (implemented in cumulative draft)
+
+Versioned syllabus/question bank, retrieval practice, timed mock exams, immutable results, mistake retries and evidence-driven planner topic recommendations. See [exam preparation design](exam-preparation-intelligence.md) for research and scope limits.

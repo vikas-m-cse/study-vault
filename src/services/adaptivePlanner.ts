@@ -1,3 +1,4 @@
+import type { ExamSubjectSignal } from "./examCore";
 /** Pure, deterministic study workload planner. All budgets are estimated minutes. */
 export const REVIEW_MINUTES = 5;
 export const MAX_DAILY_MINUTES = 720;
@@ -28,11 +29,12 @@ export type PlannerInputs = {
     /** Null means no saved timetable; an explicit empty timetable has zero study time. */
     timetable: TimetableBlock[] | null;
     reviewedEstimateByDate: Record<string, number>;
+    examSignals?: ExamSubjectSignal[];
 };
 export type PlannedSession = {
     id: string; kind: "review" | "first-recall" | "study"; date: string;
     subjectId?: number; title: string; minutes: number; reason: string;
-    goalId?: string; conceptIds: string[];
+    goalId?: string; conceptIds: string[]; recommendedTopicId?: string; recommendedTopicTitle?: string;
 };
 export type PlannedDay = { date: string; capacity: number; logged: number; reviewedEstimate: number; sessions: PlannedSession[]; planned: number; unallocated: number; excessRecorded: number };
 export type GoalForecast = {
@@ -80,7 +82,8 @@ export function timetableCapacity(blocks: TimetableBlock[], dayOfWeek: number): 
 }
 
 export function buildStudyPlan(input: PlannerInputs): StudyPlan {
-    const { state, today, now, concepts, subjects, timetable, reviewedEstimateByDate } = input;
+    const { state, today, now, concepts, subjects, timetable, reviewedEstimateByDate, examSignals=[] } = input;
+    const examBySubject=new Map(examSignals.map(s=>[s.subjectId,s]));
     if (!validDateKey(today)) throw new Error("A valid planning date is required.");
     const { settings } = state;
     const week = Array.from({ length:7 }, (_, i) => {
@@ -126,7 +129,11 @@ export function buildStudyPlan(input: PlannerInputs): StudyPlan {
         const data = evidence.get(goal.subjectId);
         return data?.length ? Math.round(sum(data)/data.length) : null;
     };
-    const goalNeed = (goal: StudyGoal) => 1 + (goal.difficulty-1)*0.075 + (100-goal.readiness)*0.003 + (observed(goal) === null ? 0 : (100-observed(goal)!)*0.003);
+    const goalNeed = (goal: StudyGoal) => {
+        const signal=examBySubject.get(goal.subjectId);
+        const examNeed=signal?(signal.answered>0?.25*(1-signal.correct/signal.answered):0)+.05*Math.min(5,signal.retryCount):0;
+        return 1+(goal.difficulty-1)*.075+(100-goal.readiness)*.003+(observed(goal)===null?0:(100-observed(goal)!)*.003)+examNeed;
+    };
     const reviewQueue = concepts.filter(c=>c.dueAt !== null && Number.isFinite(c.dueAt));
     const newQueue = concepts.filter(c=>c.dueAt === null);
     const dueDate = (c: PlannerConcept) => localDateKey(c.dueAt!);
@@ -189,8 +196,10 @@ export function buildStudyPlan(input: PlannerInputs): StudyPlan {
             const goal = entry.goal;
             const daysLeft = daysBetween(date,goal.examDate);
             const practice = observed(goal);
-            sessions.push({id:`${date}:study:${goal.id}:${sessions.length}`,kind:"study",date,subjectId:goal.subjectId,title:goal.title,minutes,goalId:goal.id,conceptIds:[],
-                reason:`${daysLeft===1?"Exam tomorrow":`Exam in ${daysLeft} days`} · difficulty ${goal.difficulty}/5${practice===null?"":` · recorded practice ${practice}%`}`});
+            const exam=examBySubject.get(goal.subjectId);
+            const examReason=exam?(exam.answered?` · exam MCQs ${exam.correct}/${exam.answered}`:"")+(exam.retryCount?` · ${exam.retryCount} to revisit`:"")+(exam.topicTitle?` · ${exam.topicReason==="retry"?"Retry":"Assess"} ${exam.topicTitle}`:""):"";
+            sessions.push({id:`${date}:study:${goal.id}:${sessions.length}`,kind:"study",date,subjectId:goal.subjectId,title:goal.title,minutes,goalId:goal.id,conceptIds:[],recommendedTopicId:exam?.topicId??undefined,recommendedTopicTitle:exam?.topicTitle??undefined,
+                reason:`${daysLeft===1?"Exam tomorrow":`Exam in ${daysLeft} days`} · difficulty ${goal.difficulty}/5${practice===null?"":` · recorded practice ${practice}%`}${examReason}`});
             free-=minutes; entry.allocated+=minutes; remaining.set(goal.id,(remaining.get(goal.id)??0)-minutes);
             return true;
         }

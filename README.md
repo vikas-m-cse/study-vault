@@ -106,3 +106,8 @@ The transformation layer is intentionally source-grounded and local-first. It is
 - [Reviewed incoming synchronization](docs/reviewed-incoming-sync.md) — local recovery copies and exclusive review mode.
 
 - [Adaptive Study Planner](docs/adaptive-study-planner.md) — exam-aware scheduling, review integration, user-controlled capacity and evidence limits.
+
+
+### Exam preparation intelligence
+
+Build syllabus topics and reusable question banks, practise with corrective feedback, take timed mock exams, review versioned results and retry mistakes. Current-question evidence informs the adaptive study planner without mixing objective marks and self-rated written responses. See [design and research](docs/exam-preparation-intelligence.md).

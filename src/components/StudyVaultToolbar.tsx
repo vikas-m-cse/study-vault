@@ -20,6 +20,7 @@ const shortcuts = [
     { label: "Add a resource", icon: FilePlus2, action: "add", detail: "Save a file or Drive link" },
     { label: "Open notes", icon: StickyNote, page: "Notes", detail: "Return to your writing" },
     { label: "Start a focus session", icon: Timer, page: "Focus Cockpit", detail: "Get into deep work" },
+    { label: "Exam preparation", icon: FilePlus2, page: "Exam Prep", detail: "Syllabus, questions, and mock exams" },
     { label: "Open today's plan", icon: CalendarDays, page: "Study Planner", detail: "See what to work on next" },
 ];
 

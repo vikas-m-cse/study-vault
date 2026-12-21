@@ -5,7 +5,7 @@ import { addDays, buildStudyPlan, daysBetween, emptyPlannerState, localDateKey, 
 import { loadPlannerEvidence, loadPlannerState, savePlannerState, type PlannerEvidence } from "./services/plannerStorage";
 import "./adaptive-planner.css";
 
-type Props = { subjects: Subject[]; onOpenReview: (ids: string[]) => void; onOpenSubject: (id: number) => void; onOpenTimetable: () => void; onOpenFocus: () => void; };
+type Props = { subjects: Subject[]; onOpenReview: (ids: string[]) => void; onOpenSubject: (id: number) => void; onOpenTimetable: () => void; onOpenFocus: () => void; onOpenExamTopic?: (subjectId:number,topicId:string)=>void; };
 const dayLabels = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 const weekOrder = [1,2,3,4,5,6,0];
 const formatDate = (day: string, options: Intl.DateTimeFormatOptions) => new Date(`${day}T12:00:00`).toLocaleDateString(undefined,options);
@@ -65,7 +65,7 @@ function Availability({ settings, onSave, onOpenTimetable }: { settings: Planner
     </form>;
 }
 
-export default function AdaptivePlanner({ subjects,onOpenReview,onOpenSubject,onOpenTimetable,onOpenFocus }: Props) {
+export default function AdaptivePlanner({ subjects,onOpenReview,onOpenSubject,onOpenTimetable,onOpenFocus,onOpenExamTopic }: Props) {
     const [initial]=useState(initialState);
     const [state,setState]=useState(initial.state);
     const [evidence,setEvidence]=useState<PlannerEvidence|null>(null);
@@ -145,6 +145,7 @@ export default function AdaptivePlanner({ subjects,onOpenReview,onOpenSubject,on
         </header>
         {initial.issue&&<p role="alert" className="ap-alert">{initial.issue} Planner changes are disabled. Export your workspace and inspect the saved data.</p>}
         {status&&<p role="alert" className="ap-alert">{status}</p>}
+        {evidence?.examEvidenceUnavailable&&<p role="alert" className="ap-alert">Exam evidence could not load. The planner still uses your other study evidence.</p>}
         {loadError&&<p role="alert" className="ap-alert">{loadError} The adaptive schedule is unavailable until evidence can be loaded.</p>}
         {plan&&todayPlan&&<section className="ap-summary" aria-label="Today's planning summary">
             <article><Clock3 size={18}/><span>Today's study budget</span><strong>{minuteLabel(todayPlan.capacity)}</strong><small>{minuteLabel(todayPlan.logged+todayPlan.reviewedEstimate)} recorded/estimated used</small></article>
@@ -188,6 +189,7 @@ export default function AdaptivePlanner({ subjects,onOpenReview,onOpenSubject,on
                         <div className="ap-session-copy"><span>{session.kind==="study"?"Exam preparation":session.kind==="review"?"Scheduled recall":"First recall"}</span><h4>{session.title}</h4><p>{session.reason}{session.kind!=="study"?` · ${session.conceptIds.length} concept${session.conceptIds.length===1?"":"s"}`:""}</p></div>
                         <div className="ap-session-time"><strong>{minuteLabel(session.minutes)}</strong><small>estimate</small></div>
                         {day.date===today&&<div className="ap-session-actions">{session.kind==="study"?<>
+                            {session.subjectId!==undefined&&session.recommendedTopicId&&onOpenExamTopic&&<button className="ap-link" type="button" onClick={()=>onOpenExamTopic(session.subjectId!,session.recommendedTopicId!)}>Practice topic <ArrowRight size={13}/></button>}
                             <button className="ap-link" type="button" onClick={()=>session.subjectId!==undefined&&onOpenSubject(session.subjectId)}>Open subject <ArrowRight size={13}/></button>
                             <button className="ap-button" type="button" disabled={Boolean(initial.issue)} onClick={()=>startLog(session.goalId!,session.minutes)}>Log study</button>
                             <button className="ap-text" type="button" disabled={Boolean(initial.issue)} onClick={()=>defer(session)}>Defer goal today</button>

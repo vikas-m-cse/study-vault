@@ -24,6 +24,7 @@ import Review from "./Review";
 import Progress from "./Progress";
 import DailyTimetable from "./DailyTimetable";
 import AdaptivePlanner from "./AdaptivePlanner";
+import ExamPrep from "./ExamPrep";
 import FocusCockpit from "./FocusCockpit";
 import BackupCenter from "./components/BackupCenter";
 import CloudConflictCenter from "./components/CloudConflictCenter";
@@ -294,12 +295,14 @@ function WorkspaceApp({ session }: { session: Session }) {
     }, []);
 
     const [activePage, setActivePage] = useState("Dashboard");
+    const [examFocus,setExamFocus]=useState<{subjectId:number;topicId:string}|null>(null);
     const [reviewNoteId, setReviewNoteId] = useState<string | null>(null);
     const [plannedReviewIds, setPlannedReviewIds] = useState<string[] | null>(null);
 
     const navigate = useCallback((page: string) => {
         if (page === activePage) return;
 
+        if (page !== "Exam Prep") setExamFocus(null);
         if (page !== "Review") { setPlannedReviewIds(null); setReviewNoteId(null); }
         const update = () => setActivePage(page);
         if ("startViewTransition" in document) {
@@ -606,7 +609,10 @@ function WorkspaceApp({ session }: { session: Session }) {
                             onOpenReview={(ids) => { setReviewNoteId(null); setPlannedReviewIds(ids); navigate("Review"); }}
                             onOpenSubject={(id) => { setSubjectTargetId(id); navigate("Subjects"); }}
                             onOpenTimetable={() => navigate("Timetable")}
-                            onOpenFocus={() => navigate("Focus Cockpit")} />
+                            onOpenFocus={() => navigate("Focus Cockpit")}
+                            onOpenExamTopic={(subjectId,topicId)=>{setExamFocus({subjectId,topicId});navigate("Exam Prep");}} />
+                    ) : activePage === "Exam Prep" ? (
+                        <ExamPrep subjects={subjects} resources={resources} focusSubjectId={examFocus?.subjectId??null} focusTopicId={examFocus?.topicId??null} onOpenNote={(id)=>{setNotesTarget({noteId:id});navigate("Notes");}} onOpenResource={(id)=>{setResourceTargetId(id);navigate("My Resources");}} onOpenPlanner={()=>navigate("Study Planner")}/>
                     ) : activePage === "Subjects" ? (
                         <Subjects
                             subjects={subjects}
