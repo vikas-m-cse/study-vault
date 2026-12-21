@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useModalFocus } from "../services/useModalFocus";
+import { useRef,useState } from "react";
 import { getCloudConflicts, keepLocalConflict, type PendingSync } from "../services/cloudAutoSync";
 
 function downloadVersion(item: PendingSync) {
@@ -14,6 +15,8 @@ function downloadVersion(item: PendingSync) {
 export default function CloudConflictCenter({ onClose }: { onClose: () => void }) {
     const [conflicts, setConflicts] = useState(()=>{try{return getCloudConflicts();}catch{return [];}});
     const [busy, setBusy] = useState(false);
+    const dialogRef=useRef<HTMLElement>(null);
+    useModalFocus(dialogRef,onClose,{canDismiss:!busy});
     const [message, setMessage] = useState("");
     const refresh = () => {try{setConflicts(getCloudConflicts());}catch(e){setConflicts([]);setMessage(e instanceof Error?e.message:"Could not verify sync queue.");}};
     async function keepLocal(item: PendingSync) {
@@ -32,11 +35,11 @@ export default function CloudConflictCenter({ onClose }: { onClose: () => void }
     }
 
     return (
-        <div className="sv-backup-overlay" onClick={onClose}>
-            <section className="sv-backup-dialog" role="dialog" aria-modal="true" aria-labelledby="sync-conflict-title" onClick={event => event.stopPropagation()}>
+        <div className="sv-backup-overlay" onClick={()=>{if(!busy)onClose();}}>
+            <section ref={dialogRef} tabIndex={-1} className="sv-backup-dialog" role="dialog" aria-modal="true" aria-labelledby="sync-conflict-title" onClick={event => event.stopPropagation()}>
                 <h2 id="sync-conflict-title">Sync conflicts</h2>
                 <p>Local changes are protected. Review a cloud version before choosing to replace it. Leaving a conflict unresolved does not overwrite either copy. To use the cloud version instead, close this panel and open the Cloud sync inbox from Dashboard.</p>
-                <button type="button" onClick={onClose}>Close</button>{" "}
+                <button type="button" disabled={busy} onClick={onClose}>Close</button>{" "}
                 <button type="button" onClick={refresh} disabled={busy}>Refresh</button>
                 {message && <p role="status">{message}</p>}
                 {conflicts.length === 0 && <p>No unresolved conflicts on this device.</p>}

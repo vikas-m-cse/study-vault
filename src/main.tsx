@@ -5,6 +5,7 @@ import App from './App.tsx'
 import { initializeOffline } from './services/offline'
 import './premium-glass.css'
 import './editorial-heading-overrides.css'
+import './workspace-ui.css'
 
 void initializeOffline()
 

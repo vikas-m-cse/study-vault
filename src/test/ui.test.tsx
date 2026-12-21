@@ -176,7 +176,7 @@ describe("Notes and application regression", () => {
         );
 
         expect(await screen.findByRole("option")).toBeTruthy();
-        await user.click(screen.getByRole("tab", { name: "Resources" }));
+        await user.click(screen.getByRole("button", { name: "Resources" }));
         await user.click(screen.getByRole("option"));
         expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ id: resource.id, type: "Resource" }));
     });
@@ -205,7 +205,7 @@ describe("Notes and application regression", () => {
         );
 
         await screen.findByRole("option");
-        const input = await screen.findByRole("textbox", { name: "Search your knowledge" });
+        const input = await screen.findByRole("combobox", { name: "Search your knowledge" });
         await user.click(input);
         await user.keyboard("{ArrowDown}{Enter}");
         expect(onSelect).toHaveBeenCalledTimes(1);
@@ -265,7 +265,7 @@ describe("Notes and application regression", () => {
         expect(await screen.findByRole("heading", { name: /Give your ideas.*room to grow\./i })).toBeTruthy();
         fireEvent.keyDown(window, { key: "k", ctrlKey: true });
         expect(await screen.findByRole("dialog", { name: "Search your knowledge" })).toBeTruthy();
-        await user.type(screen.getByRole("textbox", { name: "Search your knowledge" }), "Operating Systems");
+        await user.type(screen.getByRole("combobox", { name: "Search your knowledge" }), "Operating Systems");
         await user.click(await screen.findByRole("option", { name: /Operating Systems.*Subject/ }));
         expect(await screen.findByRole("heading", { name: /Build your.*learning world\./i })).toBeTruthy();
     });

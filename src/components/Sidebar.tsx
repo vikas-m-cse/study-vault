@@ -1,154 +1,27 @@
+import {LayoutDashboard,BookOpen,FolderOpen,FileText,Star,BrainCircuit,TrendingUp,CalendarDays,CalendarCheck,ClipboardList,Network,FileSearch,Sparkles,Timer,Settings,Library,X} from "lucide-react";
+import { useRef } from "react";
+import { useModalFocus } from "../services/useModalFocus";
 
-import {
-    LayoutDashboard,
-    BookOpen,
-    FolderOpen,
-    FileText,
-    Star,
-    BrainCircuit,
-    TrendingUp,
-    CalendarDays,
-    CalendarCheck,
-    ClipboardList,
-    Network,
-    FileSearch,
-    Sparkles,
-    Timer,
-    Settings,
-    Library,
-} from "lucide-react";
-
-type SidebarProps = {
-    activePage: string;
-    onNavigate: (page: string) => void;
-};
-
-const navigationItems = [
-    {
-        label: "Dashboard",
-        icon: LayoutDashboard,
-    },
-    {
-        label: "Subjects",
-        icon: BookOpen,
-    },
-    {
-        label: "My Resources",
-        icon: FolderOpen,
-    },
-    {
-        label: "Documents",
-        icon: FileSearch,
-    },
-    {
-        label: "Notes",
-        icon: FileText,
-    },
-    {
-        label: "Study Assistant",
-        icon: Sparkles,
-    },
-    {
-        label: "Knowledge",
-        icon: Network,
-    },
-    {
-        label: "Favourites",
-        icon: Star,
-    },
-    {
-        label: "Review",
-        icon: BrainCircuit,
-    },
-    {
-        label: "Progress",
-        icon: TrendingUp,
-    },
-    {
-        label: "Study Planner",
-        icon: CalendarCheck,
-    },
-    {
-        label: "Exam Prep",
-        icon: ClipboardList,
-    },
-    {
-        label: "Focus Cockpit",
-        icon: Timer,
-    },
-    {
-        label: "Timetable",
-        icon: CalendarDays,
-    },
+const groups=[
+    {label:"Library",items:[{label:"Dashboard",icon:LayoutDashboard},{label:"Notes",icon:FileText},{label:"My Resources",icon:FolderOpen},{label:"Documents",icon:FileSearch},{label:"Subjects",icon:BookOpen},{label:"Favourites",icon:Star},{label:"Knowledge",icon:Network}]},
+    {label:"Study",items:[{label:"Review",icon:BrainCircuit},{label:"Study Planner",icon:CalendarCheck},{label:"Exam Prep",icon:ClipboardList},{label:"Study Assistant",icon:Sparkles},{label:"Timetable",icon:CalendarDays},{label:"Focus Cockpit",icon:Timer},{label:"Progress",icon:TrendingUp}]},
 ];
-
-export function Sidebar({
-    activePage,
-    onNavigate,
-}: SidebarProps) {
-    return (
-        <aside className="sidebar">
-            <div className="sidebar-orb" aria-hidden="true" />
-            <div className="sidebar-brand">
-                <div className="brand-icon">
-                    <Library size={22} />
-                </div>
-
-                <div className="brand-text">
-                    <h2>StudyVault<span className="brand-mark">/OS</span></h2>
-                    <span>Local learning intelligence</span>
-                </div>
-            </div>
-
-            <div className="sidebar-quick">
-                <span className="sidebar-live-dot" /> SYSTEM READY
-                <span className="sidebar-quick-key">LOCAL</span>
-            </div>
-
-            <div className="sidebar-section">
-                <p className="sidebar-label">WORKSPACE</p>
-
-                <nav className="sidebar-navigation">
-                    {navigationItems.map((item) => {
-                        const Icon = item.icon;
-                        const isActive = activePage === item.label;
-
-                        return (
-                            <button
-                                key={item.label}
-                                className={`nav-item ${isActive ? "active" : ""
-                                    }`}
-                                onClick={() => onNavigate(item.label)}
-                                aria-pressed={isActive}
-                            >
-                                <Icon size={19} strokeWidth={1.8} />
-                                <span>{item.label}</span>
-                        {isActive && <span className="nav-pulse" aria-hidden="true" />}
-                            </button>
-                        );
-                    })}
-                </nav>
-            </div>
-
-            <div className="sidebar-bottom">
-                <button
-                    className="nav-item"
-                    onClick={() => onNavigate("Settings")}
-                    aria-pressed={activePage === "Settings"}
-                >
-                    <Settings size={19} strokeWidth={1.8} />
-                    <span>Settings</span>
-                </button>
-
-                <div className="sidebar-footer">
-                    <div className="user-avatar">V</div>
-                    <div className="workspace-orbit" aria-hidden="true" />
-                    <div>
-                        <strong>My Workspace</strong>
-                        <span>Personal account</span>
-                    </div>
-                </div>
-            </div>
-        </aside>
-    );
+type Props={activePage:string;onNavigate:(page:string)=>void;accountLabel?:string};
+function NavContents({activePage,onNavigate,accountLabel,mobile,onClose}:Props&{mobile?:boolean;onClose?:()=>void}){
+    const initial=(accountLabel?.trim()[0]??"S").toUpperCase();
+    return <>
+        <div className="ws-brand"><span className="ws-brand-mark"><Library size={22} aria-hidden="true"/></span><div><strong>StudyVault</strong><span>Personal workspace</span></div>{mobile&&<button type="button" className="ws-icon-button ws-nav-close" aria-label="Close navigation" onClick={onClose}><X size={20}/></button>}</div>
+        <nav className="ws-nav" aria-label="Workspace navigation">
+            {groups.map(group=><div className="ws-nav-group" key={group.label}><p className="ws-nav-label">{group.label}</p>{group.items.map(item=>{const Icon=item.icon;return <button type="button" key={item.label} className={"ws-nav-item"+(activePage===item.label?" is-current":"")} aria-current={activePage===item.label?"page":undefined} onClick={()=>onNavigate(item.label)}><Icon size={18} strokeWidth={1.8} aria-hidden="true"/><span>{item.label}</span></button>;})}</div>)}
+        </nav>
+        <div className="ws-nav-bottom"><button className={"ws-nav-item"+(activePage==="Settings"?" is-current":"")} type="button" aria-current={activePage==="Settings"?"page":undefined} onClick={()=>onNavigate("Settings")}><Settings size={18} aria-hidden="true"/><span>Settings</span></button><div className="ws-account"><span className="ws-avatar" aria-hidden="true">{initial}</span><div><strong>My account</strong><small title={accountLabel}>{accountLabel??"Signed in"}</small></div></div></div>
+    </>;
+}
+export function Sidebar(props:Props){return <aside className="ws-sidebar"><NavContents {...props}/></aside>;}
+export function MobileNavigation({onClose,onNavigate,...props}:Props&{onClose:()=>void}){
+    const ref=useRef<HTMLElement>(null);
+    useModalFocus(ref,onClose,{initial:".ws-nav-close"});
+    return <div className="ws-drawer-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}>
+        <aside className="ws-sidebar ws-drawer" id="mobile-navigation" role="dialog" aria-modal="true" aria-label="Workspace navigation" tabIndex={-1} ref={ref}><NavContents {...props} mobile onClose={onClose} onNavigate={page=>{onClose();onNavigate(page);}}/></aside>
+    </div>;
 }

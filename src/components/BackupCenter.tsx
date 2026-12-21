@@ -1,3 +1,4 @@
+import { useModalFocus } from "../services/useModalFocus";
 import { useRef, useState } from "react";
 import { Archive, CheckCircle2, Download, ShieldCheck, Upload, X } from "lucide-react";
 import { downloadStudyVaultBackup, restoreStudyVaultBackup } from "../services/backup";
@@ -8,6 +9,8 @@ type Props = { onClose: () => void };
 export default function BackupCenter({ onClose }: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState<"export" | "restore" | null>(null);
+  const dialogRef=useRef<HTMLElement>(null);
+  useModalFocus(dialogRef,onClose,{canDismiss:!busy});
   const [message, setMessage] = useState<{ kind: "success" | "error"; text: string } | null>(null);
 
   const exportBackup = async () => {
@@ -48,7 +51,7 @@ export default function BackupCenter({ onClose }: Props) {
 
   return (
     <div className="sv-backup-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) onClose(); }}>
-      <section className="sv-backup-dialog" role="dialog" aria-modal="true" aria-labelledby="sv-backup-title">
+      <section ref={dialogRef} tabIndex={-1} className="sv-backup-dialog" role="dialog" aria-modal="true" aria-labelledby="sv-backup-title">
         <header className="sv-backup-header">
           <div className="sv-backup-icon"><ShieldCheck size={21} /></div>
           <div><span>YOUR DATA, YOUR CONTROL</span><h2 id="sv-backup-title">Backup & restore</h2></div>

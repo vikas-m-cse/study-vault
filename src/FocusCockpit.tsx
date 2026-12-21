@@ -55,7 +55,7 @@ export default function FocusCockpit({ subjects, onOpenReview, isActive = true }
   const [selfTest, setSelfTest] = useState("");
   const [reviewWhen, setReviewWhen] = useState("tomorrow");
   const [learningSaved, setLearningSaved] = useState(false);
-  const [floatingOpen, setFloatingOpen] = useState(() => { try { return workspaceStorage.getItem(FLOATING_KEY) !== "false"; } catch { return true; } });
+  const [floatingOpen, setFloatingOpen] = useState(() => { try { return workspaceStorage.getItem(FLOATING_KEY) === "true"; } catch { return false; } });
   const [floatingPosition, setFloatingPosition] = useState<FloatingPosition>(readFloatingPosition);
   const dragOrigin = useRef<{ pointerX: number; pointerY: number; x: number; y: number } | null>(null);
   const mode = MODES[session.mode] ?? MODES.steady;
@@ -236,7 +236,7 @@ export default function FocusCockpit({ subjects, onOpenReview, isActive = true }
         </div>
       </section>
       <footer className="focus-footer"><span>FOCUS IS A PRACTICE, NOT A PERSONALITY TEST.</span><button type="button" onClick={onOpenReview}>Go to revision <ArrowRight size={15} /></button></footer>
-      {createPortal(floatingOpen ? <div className={"focus-floating-timer" + (session.state === "running" ? " is-running" : "")} style={{ left: floatingPosition.x, top: floatingPosition.y }} role="region" aria-label="Movable focus timer">
+      {(isActive||session.state==="running"||session.state==="paused")&&createPortal(floatingOpen ? <div className={"focus-floating-timer" + (session.state === "running" ? " is-running" : "")} style={{ left: floatingPosition.x, top: floatingPosition.y }} role="region" aria-label="Movable focus timer">
         <div className="focus-floating-header" onPointerDown={beginFloatingDrag} title="Drag to move the timer anywhere on screen">
           <span className="focus-floating-grip"><Move size={13} /> DRAG TO MOVE</span>
           <div className="focus-floating-window-actions"><button type="button" aria-label="Hide floating timer" title="Hide timer" onClick={() => setFloatingOpen(false)}><Minimize2 size={14} /></button><button type="button" aria-label="Close floating timer" title="Close timer" onClick={() => setFloatingOpen(false)}><X size={14} /></button></div>

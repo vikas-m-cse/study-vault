@@ -122,7 +122,7 @@ export default function StudyAssistant({resources,subjects,onOpenNote,onOpenDocu
         }catch(e){if(live.current)setIssue(errorMessage(e,"Draft could not be saved."));}
         finally{if(live.current)setBusy(null);}
     }
-    return <main className="sa-page">
+    return <section className="sa-page">
         <header className="sa-header"><div><h1>Study assistant</h1><p>Ask a question about your own course material, inspect the evidence, and turn a reviewed answer into a study draft.</p></div><span className="sa-status"><ShieldCheck size={16}/> {assistantRemoteEnabled?"AI available · opt-in":"Local evidence mode"}</span></header>
         <div className="sa-layout">
             <aside className="sa-panel sa-source-panel"><div className="sa-row"><h2>Choose sources</h2><button className="sa-icon" aria-label="Refresh sources" type="button" disabled={Boolean(busy)} onClick={()=>{resetOutput();setSelected([]);setVersion(v=>v+1);}}><RotateCcw size={15}/></button></div><p className="sa-muted">Select relevant notes and indexed PDFs. AI-assisted drafts are excluded to avoid self-referencing answers. Nothing is sent by selecting sources.</p>
@@ -149,5 +149,5 @@ export default function StudyAssistant({resources,subjects,onOpenNote,onOpenDocu
                 </section>}
             </div>
         </div>
-    </main>;
+    </section>;
 }

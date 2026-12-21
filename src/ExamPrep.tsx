@@ -70,7 +70,7 @@ export default function ExamPrep({subjects,resources,focusSubjectId,focusTopicId
     const scope=state.topics.filter(t=>subjectFilter===null||t.subjectId===subjectFilter);
     const questions=state.questions.filter(q=>subjectFilter===null||q.subjectId===subjectFilter);
     const mistakes=mistakeQueue(state).filter(e=>subjectFilter===null||e.item.subjectId===subjectFilter);
-    return <main className="ex-page">
+    return <section className="ex-page">
         <header className="ex-header"><div><div className="ex-eyebrow"><ClipboardList size={17}/> Learning workspace</div><h1>Exam preparation</h1><p>Track the syllabus, test what you remember, and turn mistakes into your next study session.</p></div><button type="button" className="ex-button" onClick={onOpenPlanner}>Study planner <ArrowRight size={16}/></button></header>
         {initial.issue?<p className="ex-alert" role="alert">{initial.issue} No exam data has been changed. Export a backup before recovery.</p>:<>
         <div className="ex-score-grid ex-overview"><div><span>Syllabus covered</span><strong>{scope.filter(t=>t.status==="covered").length} / {scope.length}</strong></div><div><span>Bank questions</span><strong>{questions.length}</strong></div><div><span>Questions to retry</span><strong>{mistakes.length}</strong></div><div><span>All completed sessions</span><strong>{state.attempts.length}</strong></div></div>
@@ -83,5 +83,5 @@ export default function ExamPrep({subjects,resources,focusSubjectId,focusTopicId
         {tab==="Mistakes"&&<MistakePanel state={state} subjectFilter={subjectFilter} onRetry={retry}/>}
         {tab==="Results"&&<ExamResults state={state} selectedId={selectedId} onSelect={setSelectedId} update={update} onRetry={retry} onOpenSource={onOpenDocumentSource}/>}
         </>}
-    </main>;
+    </section>;
 }

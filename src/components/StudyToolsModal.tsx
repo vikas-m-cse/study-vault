@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useModalFocus } from "../services/useModalFocus";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   ArrowUpRight,
@@ -352,6 +353,8 @@ function makeRevision(note: Note): string {
 }
 
 export default function StudyToolsModal({ note, onClose }: StudyToolsModalProps) {
+  const dialogRef=useRef<HTMLElement>(null);
+  useModalFocus(dialogRef,onClose);
   const [tool, setTool] = useState<StudyTool>("flashcards");
   const [copied, setCopied] = useState(false);
   const [flashcardIndex, setFlashcardIndex] = useState(0);
@@ -480,7 +483,7 @@ export default function StudyToolsModal({ note, onClose }: StudyToolsModalProps)
 
   return (
     <div className="study-tools-backdrop" role="presentation" onMouseDown={onClose}>
-      <section className="study-tools-modal" role="dialog" aria-modal="true" aria-label="StudyVault learning studio" onMouseDown={e => e.stopPropagation()}>
+      <section ref={dialogRef} tabIndex={-1} className="study-tools-modal" role="dialog" aria-modal="true" aria-label="StudyVault learning studio" onMouseDown={e => e.stopPropagation()}>
         <div className="study-tools-noise" aria-hidden="true" />
 
         <header className="study-tools-header">

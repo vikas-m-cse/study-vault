@@ -1,78 +1,14 @@
-
-import {
-    Search,
-    Bell,
-    Plus,
-    Command,
-    ShieldCheck,
-} from "lucide-react";
-
-type TopbarProps = {
-    onAddResource: () => void;
-    onOpenBackup: () => void;
-    onOpenSearch: () => void;
-    searchQuery: string;
-    onSearchQueryChange: (query: string) => void;
-};
-
-export function Topbar({
-    onAddResource,
-    onOpenBackup,
-    onOpenSearch,
-    searchQuery,
-    onSearchQueryChange,
-}: TopbarProps) {
-    return (
-        <header className="topbar">
-            <div className="topbar-ambient" aria-hidden="true" />
-            <div className="topbar-search">
-                <Search size={18} />
-
-                <input
-                    type="search"
-                    placeholder="Search your knowledge..."
-                    aria-label="Search your knowledge"
-                    value={searchQuery}
-                    onFocus={onOpenSearch}
-                    onChange={(event) => {
-                        onOpenSearch();
-                        onSearchQueryChange(event.target.value);
-                    }}
-                />
-
-                <span className="search-shortcut">
-                    <Command size={11} /> K
-                </span>
-                <span className="search-prompt">Search notes, resources, concepts</span>
-            </div>
-
-            <div className="topbar-actions">
-                <div className="topbar-system">
-                    <span className="topbar-system-dot" />
-                    <span>LOCAL ENGINE</span>
-                </div>
-
-                <button className="icon-button" aria-label="Backup and restore" title="Backup and restore" onClick={onOpenBackup}>
-                    <ShieldCheck size={19} />
-                </button>
-
-                <button
-                    className="icon-button"
-                    aria-label="Notifications"
-                    title="Notifications"
-                >
-                    <Bell size={19} />
-                </button>
-
-                <button
-                    className="add-resource-button"
-                    onClick={onAddResource}
-                >
-                    <Plus size={18} />
-                    <span>Add resource</span>
-                    <kbd>⌘N</kbd>
-                </button>
-            </div>
-        </header>
-    );
+import { Search,Plus,ShieldCheck,Menu,Cloud,CloudOff } from "lucide-react";
+type TopbarProps={activePage:string;compact:boolean;navigationOpen:boolean;onOpenNavigation:()=>void;onAddResource:()=>void;onOpenBackup:()=>void;onOpenSearch:()=>void;onOpenSettings:()=>void;online:boolean;pending:number|null;conflicts:number};
+export function Topbar({activePage,compact,navigationOpen,onOpenNavigation,onAddResource,onOpenBackup,onOpenSearch,onOpenSettings,online,pending,conflicts}:TopbarProps){
+    const syncText=!online?"Offline":pending===null?"Sync unavailable":conflicts?conflicts+" conflict"+(conflicts===1?"":"s"):pending?pending+" pending":"No pending changes";
+    return <header className="ws-topbar">
+        <div className="ws-location">{compact&&<button type="button" className="ws-icon-button ws-menu-button" aria-label="Open navigation" aria-expanded={navigationOpen} aria-controls={navigationOpen?"mobile-navigation":undefined} onClick={onOpenNavigation}><Menu size={21}/></button>}<span className="ws-location-label">{activePage}</span></div>
+        <div className="ws-top-actions">
+            <button type="button" className="ws-search-button" aria-label="Open search" onClick={onOpenSearch}><Search size={18} aria-hidden="true"/><span>Find anything</span><kbd>Ctrl / ⌘ K</kbd></button>
+            <button type="button" className={"ws-sync-chip"+(conflicts||pending===null?" is-attention":"")} onClick={onOpenSettings} aria-label={"Device and sync: "+syncText} title={syncText}>{online?<Cloud size={17}/>:<CloudOff size={17}/>}<span>{syncText}</span></button>
+            <button type="button" className="ws-icon-button ws-backup-button" aria-label="Backup and restore" onClick={onOpenBackup} title="Backup and restore"><ShieldCheck size={20}/></button>
+            <button type="button" className="ws-primary ws-add-resource" onClick={onAddResource}><Plus size={19} aria-hidden="true"/><span>Add resource</span></button>
+        </div>
+    </header>;
 }

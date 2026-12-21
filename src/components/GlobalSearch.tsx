@@ -1,3 +1,4 @@
+import { useModalFocus } from "../services/useModalFocus";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
     Archive,
@@ -71,6 +72,8 @@ export function GlobalSearch({
     onSelect,
 }: GlobalSearchProps) {
     const inputRef = useRef<HTMLInputElement>(null);
+    const dialogRef=useRef<HTMLElement>(null);
+    useModalFocus(dialogRef,onClose,{enabled:isOpen,initial:"input"});
     const [notes, setNotes] = useState<Note[]>([]);
     const [folders, setFolders] = useState<Awaited<ReturnType<typeof getAllFolders>>>([]);
     const [hasLoaded, setHasLoaded] = useState(false);
@@ -81,7 +84,6 @@ export function GlobalSearch({
 
     useEffect(() => {
         if (!isOpen) return;
-        inputRef.current?.focus();
         let cancelled = false;
         Promise.all([getAllNotesWithIssues(), getAllFolders()])
             .then(([noteResult, savedFolders]) => {
@@ -122,31 +124,8 @@ export function GlobalSearch({
         ? 0
         : Math.min(selectedIndex, results.length - 1);
 
-    useEffect(() => {
-        if (!isOpen) return;
-        const handleKeyDown = (event: KeyboardEvent) => {
-            if (event.key === "Escape") {
-                event.preventDefault();
-                onClose();
-                return;
-            }
-            if (event.key === "ArrowDown" && results.length > 0) {
-                event.preventDefault();
-                setSelectedIndex((current) => (current + 1) % results.length);
-            }
-            if (event.key === "ArrowUp" && results.length > 0) {
-                event.preventDefault();
-                setSelectedIndex((current) => (current - 1 + results.length) % results.length);
-            }
-            if (event.key === "Enter" && results[activeSelectedIndex]) {
-                event.preventDefault();
-                onSelect(results[activeSelectedIndex]);
-            }
-        };
-        window.addEventListener("keydown", handleKeyDown);
-        return () => window.removeEventListener("keydown", handleKeyDown);
-    }, [activeSelectedIndex, isOpen, onClose, onSelect, results]);
-
+    const ready=hasLoaded&&query===debouncedQuery&&results.length>0;
+    useEffect(()=>{if(ready&&isOpen)document.getElementById("sv-search-option-"+activeSelectedIndex)?.scrollIntoView?.({block:"nearest"});},[activeSelectedIndex,ready,isOpen]);
     if (!isOpen) return null;
 
     return (
@@ -156,12 +135,14 @@ export function GlobalSearch({
                 if (event.target === event.currentTarget) onClose();
             }}
         >
-            <section className="global-search-dialog" role="dialog" aria-modal="true" aria-label="Search your knowledge">
+            <section ref={dialogRef} tabIndex={-1} className="global-search-dialog" role="dialog" aria-modal="true" aria-label="Search your knowledge">
                 <div className="global-search-header">
                     <div className="global-search-input-wrap">
                         <Search size={19} />
                         <input
                             ref={inputRef}
+                            role="combobox" aria-autocomplete="list" aria-expanded={ready} aria-controls={ready?"sv-search-results":undefined} aria-activedescendant={ready?"sv-search-option-"+activeSelectedIndex:undefined}
+                            onKeyDown={event=>{if(!ready)return;if(event.key==="ArrowDown"||event.key==="ArrowUp"){event.preventDefault();setSelectedIndex(current=>(current+(event.key==="ArrowDown"?1:-1)+results.length)%results.length);}else if(event.key==="Enter"){event.preventDefault();onSelect(results[activeSelectedIndex]);}}}
                             value={query}
                             onChange={(event) => {
                                 setSelectedIndex(0);
@@ -178,12 +159,11 @@ export function GlobalSearch({
                     </button>
                 </div>
 
-                <div className="global-search-filters" role="tablist" aria-label="Search result filters">
+                <div className="global-search-filters" role="group" aria-label="Search result filters">
                     {(["all", "notes", "resources", "subjects", "folders"] as SearchFilter[]).map((value) => (
                         <button
                             type="button"
-                            role="tab"
-                            aria-selected={filter === value}
+                            aria-pressed={filter === value}
                             className={filter === value ? "active" : ""}
                             key={value}
                             onClick={() => {
@@ -197,8 +177,8 @@ export function GlobalSearch({
                 </div>
 
                 <div className="global-search-body">
-                    {!hasLoaded ? (
-                        <div className="global-search-state"><span className="notes-loading-mark" /><p>Searching your local knowledge...</p></div>
+                    {!hasLoaded || query!==debouncedQuery ? (
+                        <div className="global-search-state" role="status"><span className="notes-loading-mark" /><p>Searching your local knowledge...</p></div>
                     ) : !debouncedQuery.trim() ? (
                         <>
                             {loadError && <div className="global-search-warning" role="status"><Archive size={15} />{loadError}</div>}
@@ -212,11 +192,11 @@ export function GlobalSearch({
                     ) : (
                         <>
                             {loadError && <div className="global-search-warning" role="status"><Archive size={15} />{loadError}</div>}
-                            <div className="global-search-results" role="listbox" aria-label="Search results">
+                            <div className="global-search-results" id="sv-search-results" role="listbox" aria-label="Search results">
                                 {results.map((result, index) => (
                                     <button
                                         type="button"
-                                        role="option"
+                                        role="option" tabIndex={-1} id={"sv-search-option-"+index}
                                         aria-selected={activeSelectedIndex === index}
                                         className={`global-search-result ${activeSelectedIndex === index ? "selected" : ""}`}
                                         key={`${result.type}-${result.id}`}

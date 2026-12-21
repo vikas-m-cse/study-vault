@@ -1,5 +1,6 @@
+import { useModalFocus } from "./services/useModalFocus";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
     BookOpen, Plus, Search, Pencil, Trash2, X,
     SlidersHorizontal, ArrowUpDown, LayoutGrid, List,
@@ -38,6 +39,8 @@ export default function Subjects({
 }: SubjectsProps) {
     const [search, setSearch] = useState("");
     const [showForm, setShowForm] = useState(false);
+    const dialogRef=useRef<HTMLFormElement>(null);
+    useModalFocus(dialogRef,()=>setShowForm(false),{enabled:showForm,initial:"input"});
     const [editingId, setEditingId] = useState<number | null>(null);
     const [name, setName] = useState("");
     const [description, setDescription] = useState("");
@@ -248,7 +251,7 @@ export default function Subjects({
 
             {showForm && (
                 <div className="subject-modal-backdrop">
-                    <form className="subject-modal" onSubmit={handleSubmit}>
+                    <form ref={dialogRef} role="dialog" aria-modal="true" tabIndex={-1} aria-label={editingId===null?"Add subject":"Edit subject"} className="subject-modal" onSubmit={handleSubmit}>
                         <div className="subject-modal-heading">
                             <div>
                                 <h2>{editingId !== null ? "Edit subject" : "Add a subject"}</h2>
