@@ -165,7 +165,7 @@ export default function FocusCockpit({ subjects, onOpenReview, isActive = true }
   return (
     <div className={"focus-cockpit" + (isActive ? " focus-page-active" : " focus-page-inactive")}>
       <header className="focus-page-heading">
-        <div><p className="focus-eyebrow"><span /> YOUR PERSONAL LEARNING OS</p><h1>Focus <em>Cockpit.</em></h1><p className="focus-intro">One session. One clear target. Your attention, intentionally spent.</p></div>
+        <div><h1>Focus cockpit</h1><p className="focus-intro">One session. One clear target. Your attention, intentionally spent.</p></div>
         <div className="focus-heading-actions"><button className="focus-popout-button" type="button" onClick={() => setFloatingOpen(true)}><Move size={15} /> {floatingOpen ? "Timer is floating" : "Float timer"}</button><div className="focus-private"><ShieldCheck size={15} /> Stored on this device</div></div>
       </header>
 

@@ -89,7 +89,7 @@ export default function DailyTimetable({ resources = [], subjects = [], onOpenRe
  const availableResources=resources;
  return <section className="tt2-page">
   <header className="tt2-header">
-   <div><div className="tt2-kicker"><span className="tt2-kicker-mark"/>STUDYVAULT / DAILY PLANNER</div><h1>Make room for <em>what matters.</em></h1><p>A thoughtful plan for focused work, real breaks, and a day that feels possible.</p></div>
+   <div><h1>Timetable</h1><p>Plan your classes, study blocks and breaks.</p></div>
    <button className="tt2-primary" onClick={openNew}><Plus size={17}/> Add a block</button>
   </header>
   <nav className="tt2-week" aria-label="Choose a day">

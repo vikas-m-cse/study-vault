@@ -61,6 +61,7 @@ try{
     await page.getByRole("heading",{name:"Build knowledge that stays."}).waitFor({timeout:20000});
     await mkdir("artifacts/workspace-ux",{recursive:true});
     const dashboardReadyMs=Math.round(performance.now()-started);
+    const emitProof=async(file)=>{const encoded=(await page.screenshot({type:"jpeg",quality:58,fullPage:false,scale:"css"})).toString("base64");for(let start=0;start<encoded.length;start+=12000)console.log("VISUAL_PROOF "+file+" "+(start/12000)+" "+encoded.slice(start,start+12000));};
     const verifyReflow=async(label)=>{const size=await page.evaluate(()=>({actual:document.documentElement.scrollWidth,viewport:innerWidth,main:document.querySelectorAll("main").length}));assert.ok(size.actual<=size.viewport+1,label+": page has horizontal overflow ("+size.actual+" > "+size.viewport+")");assert.equal(size.main,1,label+": one main landmark");};
     await verifyReflow("desktop dashboard");await page.screenshot({path:"artifacts/workspace-ux/dashboard-desktop.png",fullPage:true});
     const search=page.getByRole("button",{name:"Open search"});await search.click();
@@ -90,7 +91,7 @@ try{
     if(engine==="chromium"){
         await page.setViewportSize({width:1440,height:900});
         const nav=page.getByRole("navigation",{name:"Workspace navigation"});
-        await nav.getByRole("button",{name:"Notes",exact:true}).click();
+        await nav.getByRole("button",{name:"Notes",exact:true,level:1}).click();
         await page.getByRole("button",{name:"New note",exact:true}).first().click();
         await page.getByRole("textbox",{name:"Note title"}).fill("Offline browser verification");
         await page.locator(".tiptap[contenteditable=true]").fill("A scheduler chooses the next runnable process.");
@@ -99,7 +100,7 @@ try{
         await context.setOffline(true);
         await collectPolicy();await page.reload();
         await page.getByRole("heading",{name:"Build knowledge that stays."}).waitFor({timeout:20000});
-        await nav.getByRole("button",{name:"Notes",exact:true}).click();
+        await nav.getByRole("button",{name:"Notes",exact:true,level:1}).click();
         await page.getByText("Offline browser verification",{exact:true}).first().waitFor();
         await page.getByText("Offline browser verification",{exact:true}).first().click();
         assert.match(await page.locator(".tiptap[contenteditable=true]").innerText(),/A scheduler chooses the next runnable process/);
@@ -116,6 +117,7 @@ try{
         await resource.getByRole("button",{name:"Cancel"}).click();
         await create.click();
         await resource.getByLabel("Resource title").fill("Fixture science PDF");
+        await resource.getByLabel("Subject",{exact:true}).selectOption({label:"Mathematics"});
         await resource.getByLabel("Resource type").selectOption("PDF");
         await resource.locator("#resource-file").setInputFiles({name:"evidence.pdf",mimeType:"application/pdf",buffer:fixturePdf()});
         await resource.getByRole("button",{name:"Save resource"}).click();
@@ -133,6 +135,49 @@ try{
         await page.getByText("1 matching pages",{exact:true}).waitFor();
         await page.screenshot({path:"artifacts/workspace-ux/pdf-browser.png",fullPage:true});
         console.log("Browser PDF rendering, bookmark, indexing, search and unsafe link rejection passed.");
+        await nav.getByRole("button",{name:"Subjects",exact:true,level:1}).click();
+        await page.getByRole("heading",{name:"Subjects",exact:true,level:1}).waitFor();
+        await verifyReflow("subjects overview desktop");
+        await page.screenshot({path:"artifacts/workspace-ux/subjects-desktop.png",fullPage:true});
+        await page.getByRole("button",{name:"Open Mathematics"}).click();
+        await page.getByRole("heading",{name:"Mathematics",exact:true,level:1}).waitFor();
+        await page.getByRole("button",{name:"Open resource Fixture science PDF"}).waitFor();
+        await verifyReflow("subject detail desktop");
+        await page.screenshot({path:"artifacts/workspace-ux/subject-detail-desktop.png",fullPage:true});await emitProof("subject-detail-desktop.jpg");
+        await page.setViewportSize({width:1280,height:720});
+        await verifyReflow("subject detail compact desktop");
+        await page.screenshot({path:"artifacts/workspace-ux/subject-detail-1280.png",fullPage:true});
+        await page.setViewportSize({width:390,height:844});await verifyReflow("subject detail mobile");
+        await page.screenshot({path:"artifacts/workspace-ux/subject-detail-mobile.png",fullPage:true});await emitProof("subject-detail-mobile.jpg");
+        await page.setViewportSize({width:320,height:720});await verifyReflow("subject detail 320px");
+        await page.screenshot({path:"artifacts/workspace-ux/subject-detail-320.png",fullPage:true});
+        await page.setViewportSize({width:1440,height:900});
+        const detail=page.locator(".sv-subject-detail-hero");
+        await detail.getByRole("button",{name:"Add resource"}).click();
+        await resource.waitFor();
+        assert.equal(await resource.getByLabel("Subject",{exact:true}).locator("option:checked").innerText(),"Mathematics");
+        await resource.getByRole("button",{name:"Cancel"}).click();
+        await detail.getByRole("button",{name:"New note"}).click();
+        await page.getByRole("heading",{name:"Notes",exact:true,level:1}).waitFor();
+        await page.getByRole("textbox",{name:"Note title"}).fill("Mathematics review");
+        await page.locator(".tiptap[contenteditable=true]").fill("Congruences and modular arithmetic.");
+        await page.getByText("Saved locally",{exact:true}).waitFor();
+        await page.screenshot({path:"artifacts/workspace-ux/notes-desktop.png",fullPage:true});
+        await nav.getByRole("button",{name:"Subjects",exact:true,level:1}).click();
+        await page.getByRole("button",{name:"Open Mathematics"}).click();
+        await page.getByRole("button",{name:"Open note Mathematics review"}).waitFor();
+        await page.getByRole("button",{name:/Notes\s*1/}).click();
+        assert.equal(await page.getByRole("button",{name:"Open resource Fixture science PDF"}).count(),0);
+        await page.getByRole("searchbox",{name:"Search subject material"}).fill("no such query");
+        await page.getByRole("heading",{name:"No matching material"}).waitFor();
+        await page.getByRole("button",{name:"Clear search"}).click();
+        await page.getByRole("button",{name:"Open note Mathematics review"}).waitFor();
+        console.log("Subject workspace: desktop and mobile reflow, scoped add-resource, assigned note, search and filters passed.");
+        for(const [navLabel,heading,slug] of [["My Resources","My resources","resources"],["Study Planner","Study planner","planner"],["Exam Prep","Exam preparation","exam"],["Knowledge","Knowledge","knowledge"],["Documents","Documents","documents"],["Study Assistant","Study assistant","assistant"],["Timetable","Timetable","timetable"],["Focus Cockpit","Focus cockpit","focus"],["Progress","Learning analytics","progress"]]){
+            await nav.getByRole("button",{name:navLabel,exact:true}).click();
+            await page.getByRole("heading",{name:heading,exact:true,level:1}).waitFor({timeout:15000});
+            await verifyReflow(slug+" desktop");await page.screenshot({path:"artifacts/workspace-ux/"+slug+"-desktop.png",fullPage:true});
+        }
         await collectPolicy();await page.goto(url+"?recovery=1");
         await page.getByRole("heading",{name:"Recovery link unavailable"}).waitFor();
         assert.equal(await page.getByRole("heading",{name:"Build knowledge that stays."}).count(),0);

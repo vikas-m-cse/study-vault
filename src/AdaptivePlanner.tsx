@@ -140,7 +140,7 @@ export default function AdaptivePlanner({ subjects,onOpenReview,onOpenSubject,on
     const recentLogs=state.logs.filter(log=>log.date>=addDays(today,-6)&&log.date<=today).slice().reverse();
     return <div className="ap-page">
         <header className="ap-heading">
-            <div><h1>Study <em>Planner.</em></h1><p>Plan around your exam deadlines, recall schedule and time you actually have.</p></div>
+            <div><h1>Study planner</h1><p>Plan around your exam deadlines, recall schedule and time you actually have.</p></div>
             <div className="ap-actions"><button className="ap-button" type="button" onClick={()=>{setNow(Date.now());setRefreshId(i=>i+1);}}><RefreshCw size={15}/> Refresh evidence</button><button className="ap-primary" type="button" disabled={Boolean(initial.issue)||subjects.length===0} onClick={()=>setEditing(null)}><Plus size={17}/> Exam goal</button></div>
         </header>
         {initial.issue&&<p role="alert" className="ap-alert">{initial.issue} Planner changes are disabled. Export your workspace and inspect the saved data.</p>}

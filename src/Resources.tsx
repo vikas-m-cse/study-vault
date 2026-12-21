@@ -123,10 +123,10 @@ export default function Resources({
         <div className="resources-page">
             <div className="page-heading">
                 <div>
-                    <p className="eyebrow">STUDYVAULT / RESOURCES</p>
-                    <h1>Make space for <em>what you learn.</em></h1>
+                    
+                    <h1>My resources</h1>
                     <p className="page-description">
-                        All your learning materials, thoughtfully organised in one place.
+                        Find your PDFs, files, notes and links.
                     </p>
                 </div>
 

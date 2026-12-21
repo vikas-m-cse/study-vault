@@ -402,9 +402,9 @@ export default function Notes({ resources, subjects, openNoteId, openFolderId, i
         <div className="notes-page">
             <div className="notes-page-heading">
                 <div>
-                    <p className="eyebrow">{filter === "favourites" ? "STUDYVAULT / FAVOURITES" : "STUDYVAULT / NOTES"}</p>
-                    <h1>{filter === "favourites" ? <>Keep what matters <em>close.</em></> : <>Give your ideas <em>room to grow.</em></>}</h1>
-                    <p className="page-description">{filter === "favourites" ? "Your favourite notes, collected in one place." : "Think clearly, connect ideas, and keep your best work close."}</p>
+                    
+                    <h1>{filter === "favourites" ? "Favourites" : "Notes"}</h1>
+                    <p className="page-description">{filter === "favourites" ? "Your favourite notes, collected in one place." : "Write, organize and connect your notes."}</p>
                 </div>
                 <div className="notes-heading-actions">
                     <button

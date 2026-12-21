@@ -365,6 +365,7 @@ function WorkspaceApp({ session }: { session: Session }) {
         if (page === activePage) return;
 
         if (page !== "Documents") setDocumentFocus(null);
+        if (page !== "Subjects") setSubjectTargetId(null);
         if (page !== "Knowledge") setKnowledgeFocus(null);
         if (page !== "Exam Prep") setExamFocus(null);
         if (page !== "Review") { setPlannedReviewIds(null); setReviewNoteId(null); }
@@ -390,6 +391,7 @@ function WorkspaceApp({ session }: { session: Session }) {
     const openMaterial=useCallback((id:string)=>{const resource=resources?.find(r=>r.id===id);if(resource&&isPdfResource(resource))openPdf(id);else{setResourceTargetId(id);navigate("My Resources");}},[resources,openPdf,navigate]);
     const openDocumentSource=useCallback((source:PdfSourceRef)=>openPdf(source.resourceId,source),[openPdf]);
     const [isAddResourceOpen, setIsAddResourceOpen] = useState(false);
+    const [addResourceSubjectId,setAddResourceSubjectId]=useState<number|undefined>(undefined);
     const [editingResource, setEditingResource] = useState<Resource | null>(null);
     const [storageError, setStorageError] = useState<string | null>(
         () => storageAvailable
@@ -486,11 +488,13 @@ function WorkspaceApp({ session }: { session: Session }) {
     // -----------------------------------------------------------------------
 
     const handleAddResource = useCallback(() => {
+        setAddResourceSubjectId(undefined);
         setEditingResource(null);
         setIsAddResourceOpen(true);
     }, []);
 
     const handleEditResource = useCallback((resource: Resource) => {
+        setAddResourceSubjectId(undefined);
         setEditingResource(resource);
         setIsAddResourceOpen(true);
     }, []);
@@ -664,10 +668,12 @@ function WorkspaceApp({ session }: { session: Session }) {
                         <Knowledge subjects={subjects} focusNoteId={knowledgeFocus} onOpenNote={id=>{setNotesTarget({noteId:id});navigate("Notes");}} onOpenReview={id=>{setPlannedReviewIds(null);setReviewNoteId(id);navigate("Review");}}/>
                     ) : activePage === "Subjects" ? (
                         <Subjects
+                            key={subjectTargetId??"subjects"}
                             subjects={subjects}
                             setSubjects={handleSetSubjects}
                             resources={resources}
                             focusSubjectId={subjectTargetId}
+                            onAddResource={(id)=>{setAddResourceSubjectId(id);setEditingResource(null);setIsAddResourceOpen(true);}}
                             onOpenResource={openMaterial}
                             onOpenNote={(id) => { setNotesTarget({ noteId: id }); navigate("Notes"); }}
                         />
@@ -739,6 +745,7 @@ function WorkspaceApp({ session }: { session: Session }) {
                     onClose={handleCloseModal}
                     onSave={handleSaveResource}
                     initialResource={editingResource ?? undefined}
+                    defaultSubjectId={addResourceSubjectId}
                 />
             )}
 

@@ -262,12 +262,12 @@ describe("Notes and application regression", () => {
         render(<App />);
         expect(await screen.findByRole("heading", { name: /Build knowledge.*that stays\./i })).toBeTruthy();
         await user.click(screen.getByRole("button", { name: "Notes" }));
-        expect(await screen.findByRole("heading", { name: /Give your ideas.*room to grow\./i })).toBeTruthy();
+        expect(await screen.findByRole("heading", { name: /^Notes$/i, level: 1 })).toBeTruthy();
         fireEvent.keyDown(window, { key: "k", ctrlKey: true });
         expect(await screen.findByRole("dialog", { name: "Search your knowledge" })).toBeTruthy();
         await user.type(screen.getByRole("combobox", { name: "Search your knowledge" }), "Operating Systems");
         await user.click(await screen.findByRole("option", { name: /Operating Systems.*Subject/ }));
-        expect(await screen.findByRole("heading", { name: /Build your.*learning world\./i })).toBeTruthy();
+        expect(await screen.findByRole("heading", { name: /^Subjects$/i, level: 1 })).toBeTruthy();
     });
 
     it("opens the planner from Dashboard, starts its selected recall session and returns", async () => {
@@ -282,11 +282,11 @@ describe("Notes and application regression", () => {
         const user = userEvent.setup();
         render(<App />);
         await user.click(await screen.findByRole("button", { name: "Study plan" }));
-        expect(await screen.findByRole("heading", { name: /Study Planner\./i })).toBeTruthy();
+        expect(await screen.findByRole("heading", { name: /^Study planner$/i, level: 1 })).toBeTruthy();
         await user.click(await screen.findByRole("button", { name: "Start recall" }));
         expect(await screen.findByRole("heading", { name: "Planned recall session" })).toBeTruthy();
         await user.click(screen.getByRole("button", { name: "Back to study planner" }));
-        expect(await screen.findByRole("heading", { name: /Study Planner\./i })).toBeTruthy();
+        expect(await screen.findByRole("heading", { name: /^Study planner$/i, level: 1 })).toBeTruthy();
     });
 
     it("exposes legacy notes as read-only until explicit conversion", async () => {
