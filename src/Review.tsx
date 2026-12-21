@@ -26,6 +26,8 @@ type ReviewProps = {
   resources: Resource[];
   subjects: Subject[];
   focusNoteId?: string | null;
+  plannedConceptIds?: string[] | null;
+  onBackToPlanner?: () => void;
 };
 
 const STORAGE_KEY = "studyvault-review-v2";
@@ -63,7 +65,7 @@ function formatInterval(ms: number): string {
   return `${days} day${days === 1 ? "" : "s"}`;
 }
 
-export default function Review({ subjects, focusNoteId }: ReviewProps) {
+export default function Review({ subjects, focusNoteId, plannedConceptIds, onBackToPlanner }: ReviewProps) {
   const [notes, setNotes] = useState<Note[]>([]);
   const [reviewState, setReviewState] = useState<Record<string, ReviewState>>(() => readReviewState());
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -120,6 +122,11 @@ export default function Review({ subjects, focusNoteId }: ReviewProps) {
   );
 
   const availableConcepts = useMemo(() => {
+    if (plannedConceptIds) {
+      const byId = new Map(concepts.map(concept => [concept.id, concept]));
+      return [...new Set(plannedConceptIds)].filter(id => !sessionReviewedIds.includes(id))
+        .map(id => byId.get(id)).filter((concept): concept is typeof concepts[number] => Boolean(concept));
+    }
     const masteryById = getMastery();
     const revisionIds = new Set(revisionEntries.filter((entry) => now - entry.reviewedAt < 24 * 60 * 60 * 1000).map((entry) => entry.conceptId));
     const source = revisionActive ? concepts.filter((concept) => revisionIds.has(concept.id)) : reviewMode === "custom" ? concepts : dueConcepts;
@@ -152,7 +159,7 @@ export default function Review({ subjects, focusNoteId }: ReviewProps) {
         return a.noteTitle.localeCompare(b.noteTitle) || a.index - b.index;
       })
       .slice(0, remainingReviewSlots(sessionSize, sessionReviewedIds.length));
-  }, [concepts, dueConcepts, focusNoteId, subjectFilter, conceptFilter, reviewMode, reviewState, now, sessionSize, sessionReviewedIds, revisionEntries, revisionActive, selectedId]);
+  }, [concepts, dueConcepts, focusNoteId, subjectFilter, conceptFilter, reviewMode, reviewState, now, sessionSize, sessionReviewedIds, revisionEntries, revisionActive, selectedId, plannedConceptIds]);
 
   const selected = availableConcepts.find((concept) => concept.id === selectedId) ?? availableConcepts[0] ?? null;
   const currentState = selected ? reviewState[selected.id] : undefined;
@@ -286,12 +293,12 @@ export default function Review({ subjects, focusNoteId }: ReviewProps) {
         <div className="review-selection-heading">
           <div>
             <span className="review-selection-kicker"><SlidersHorizontal size={14} /> SESSION SETUP</span>
-            <h2>What do you want to review?</h2>
-            <p>Choose a subject and focus. Your existing review history and spacing schedule stay intact.</p>
+            <h2>{plannedConceptIds ? "Planned recall session" : "What do you want to review?"}</h2>
+            <p>{plannedConceptIds ? "Review only the concepts selected by your study plan. Actual review ratings will update the planner." : "Choose a subject and focus. Your existing review history and spacing schedule stay intact."}</p>
           </div>
           <span className="review-selection-count"><BookOpen size={15} /> {sessionReviewedIds.length} done · {availableConcepts.length} remaining</span>
         </div>
-        <div className="review-selection-controls">
+        {plannedConceptIds ? <button type="button" className="review-v2-reveal" onClick={onBackToPlanner}>Back to study planner <ChevronRight size={16}/></button> : <div className="review-selection-controls">
           <label><span>Review mode</span>
             <select value={reviewMode} onChange={(event) => { setRevisionActive(false); setReviewMode(event.target.value as "custom" | "due" | "smart"); setConceptFilter("all"); setSelectedId(null); setRecall(""); setRevealed(false); setSessionReviewedIds([]); }}>
               <option value="custom">My topics</option><option value="due">Due for review</option><option value="smart">Smart review</option>
@@ -313,11 +320,11 @@ export default function Review({ subjects, focusNoteId }: ReviewProps) {
               <option value="5">5 concepts</option><option value="10">10 concepts</option><option value="20">20 concepts</option><option value="all">All matching</option>
             </select>
           </label>
-        </div>
-        {availableConcepts.length === 0 && !sessionComplete && <p className="review-selection-empty">No concepts match these filters. Try another subject, or select “My topics” for extra practice.</p>}
+        </div>}
+        {availableConcepts.length === 0 && !sessionComplete && <p className="review-selection-empty">{plannedConceptIds ? "The planned concepts are unavailable. Return to the planner and refresh the plan." : "No concepts match these filters. Try another subject, or select “My topics” for extra practice."}</p>}
       </section>
 
-      {revisionEntries.some((entry) => now - entry.reviewedAt < 24 * 60 * 60 * 1000) && (
+      {!plannedConceptIds && revisionEntries.some((entry) => now - entry.reviewedAt < 24 * 60 * 60 * 1000) && (
         <section className="review-revision-checkpoint" aria-label="Revision checkpoint">
           <div className="review-revision-icon"><RefreshCw size={19} /></div>
           <div className="review-revision-copy">
@@ -349,7 +356,7 @@ export default function Review({ subjects, focusNoteId }: ReviewProps) {
                     ? "No concepts match the current selection. Choose another subject or switch to My topics for extra practice."
                     : "Create an active note first. StudyVault will automatically turn its sections into reviewable concepts."}
               </p>
-              {sessionComplete && <button type="button" className="review-v2-reveal" onClick={restartSession}>Start another session <ChevronRight size={16} /></button>}
+              {sessionComplete && <button type="button" className="review-v2-reveal" onClick={plannedConceptIds ? onBackToPlanner : restartSession}>{plannedConceptIds ? "Return to study planner" : "Start another session"} <ChevronRight size={16} /></button>}
             </div>
           ) : (
             <>

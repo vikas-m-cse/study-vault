@@ -23,6 +23,7 @@ import Subjects, { type Subject } from "./Subjects";
 import Review from "./Review";
 import Progress from "./Progress";
 import DailyTimetable from "./DailyTimetable";
+import AdaptivePlanner from "./AdaptivePlanner";
 import FocusCockpit from "./FocusCockpit";
 import BackupCenter from "./components/BackupCenter";
 import CloudConflictCenter from "./components/CloudConflictCenter";
@@ -297,6 +298,7 @@ function WorkspaceApp({ session }: { session: Session }) {
     const navigate = useCallback((page: string) => {
         if (page === activePage) return;
 
+        if (page !== "Review") { setPlannedReviewIds(null); setReviewNoteId(null); }
         const update = () => setActivePage(page);
         if ("startViewTransition" in document) {
             document.startViewTransition(update);
@@ -309,6 +311,7 @@ function WorkspaceApp({ session }: { session: Session }) {
     const [searchQuery, setSearchQuery] = useState("");
     const [notesTarget, setNotesTarget] = useState<{ noteId?: string; folderId?: string } | null>(null);
     const [reviewNoteId, setReviewNoteId] = useState<string | null>(null);
+    const [plannedReviewIds, setPlannedReviewIds] = useState<string[] | null>(null);
     const [resourceTargetId, setResourceTargetId] = useState<string | null>(null);
     const [subjectTargetId, setSubjectTargetId] = useState<number | null>(null);
     const storageAvailable = isStorageAvailable();
@@ -595,8 +598,15 @@ function WorkspaceApp({ session }: { session: Session }) {
                             resources={resources}
                             subjects={subjects}
                             onAddResource={handleAddResource}
-                            onOpenReview={() => { setReviewNoteId(null); navigate("Review"); }}
+                            onOpenReview={() => { setReviewNoteId(null); setPlannedReviewIds(null); navigate("Review"); }}
+                            onOpenPlanner={() => navigate("Study Planner")}
                         />
+                    ) : activePage === "Study Planner" ? (
+                        <AdaptivePlanner subjects={subjects}
+                            onOpenReview={(ids) => { setReviewNoteId(null); setPlannedReviewIds(ids); navigate("Review"); }}
+                            onOpenSubject={(id) => { setSubjectTargetId(id); navigate("Subjects"); }}
+                            onOpenTimetable={() => navigate("Timetable")}
+                            onOpenFocus={() => navigate("Focus Cockpit")} />
                     ) : activePage === "Subjects" ? (
                         <Subjects
                             subjects={subjects}
@@ -623,6 +633,7 @@ function WorkspaceApp({ session }: { session: Session }) {
                             openNoteId={notesTarget?.noteId}
                             openFolderId={notesTarget?.folderId}
                             onOpenReview={(noteId) => {
+                                setPlannedReviewIds(null);
                                 setReviewNoteId(noteId);
                                 navigate("Review");
                             }}
@@ -643,6 +654,8 @@ function WorkspaceApp({ session }: { session: Session }) {
                             resources={resources}
                             subjects={subjects}
                             focusNoteId={reviewNoteId}
+                            plannedConceptIds={plannedReviewIds}
+                            onBackToPlanner={() => navigate("Study Planner")}
                         />
                     ) : (
                         <div className="page-heading">

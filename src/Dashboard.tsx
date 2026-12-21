@@ -9,6 +9,7 @@ import {
     RefreshCw,
     Lightbulb,
     ChevronRight,
+    CalendarDays,
 } from "lucide-react";
 
 import { useState } from "react";
@@ -21,6 +22,7 @@ type DashboardProps = {
     subjects: Subject[];
     onAddResource: () => void;
     onOpenReview: () => void;
+    onOpenPlanner?: () => void;
 };
 
 type RevisionEntry = {
@@ -47,6 +49,7 @@ export default function Dashboard({
     subjects,
     onAddResource,
     onOpenReview,
+    onOpenPlanner,
 }: DashboardProps) {
 
     const recentResources = resources.slice(0, 5);
@@ -90,7 +93,7 @@ export default function Dashboard({
                     <p>Your resources are only the raw material. StudyVault turns them into retrieval, understanding and long-term capability.</p>
                     <div className="sv-hero-actions">
                         <button className="sv-hero-primary" onClick={onAddResource}><Plus size={16} /> Add resource <ArrowUpRight size={14} /></button>
-                        <div className="sv-hero-note"><span className="sv-hero-live" /> All data stays on this device</div>
+                        {onOpenPlanner && <button className="sv-hero-primary" onClick={onOpenPlanner}><CalendarDays size={16}/> Study plan <ChevronRight size={14}/></button>}
                     </div>
                 </div>
                 <div className="sv-hero-visual" aria-hidden="true">

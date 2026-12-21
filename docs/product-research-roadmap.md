@@ -28,6 +28,8 @@ These are feature benchmarks, not an instruction to copy another product's inter
 
 ## Roadmap, ordered by dependency and impact
 
+**Adaptive Planner milestone:** [implemented planning engine, research rationale, and limits](adaptive-study-planner.md). Exam goals, workload forecasts, day-level availability, study logging, and Review integration are now in the cumulative candidate.
+
 | Priority | Experience | Acceptance criteria |
 |---|---|---|
 | P0 | **Learning loop** | Review and Progress count identical concepts; scheduled concepts remain visible; finite sessions end; failed recall can be recorded; actual next intervals are shown; historical data still loads. This first milestone is implemented in the accompanying change. |

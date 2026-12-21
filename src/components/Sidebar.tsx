@@ -8,6 +8,7 @@ import {
     BrainCircuit,
     TrendingUp,
     CalendarDays,
+    CalendarCheck,
     Timer,
     Settings,
     Library,
@@ -46,6 +47,10 @@ const navigationItems = [
     {
         label: "Progress",
         icon: TrendingUp,
+    },
+    {
+        label: "Study Planner",
+        icon: CalendarCheck,
     },
     {
         label: "Focus Cockpit",

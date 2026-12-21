@@ -104,3 +104,5 @@ The transformation layer is intentionally source-grounded and local-first. It is
 - [Revision-aware synchronization proposal](docs/revision-aware-sync.md) — rollout gates, conflict handling, and remaining work.
 
 - [Reviewed incoming synchronization](docs/reviewed-incoming-sync.md) — local recovery copies and exclusive review mode.
+
+- [Adaptive Study Planner](docs/adaptive-study-planner.md) — exam-aware scheduling, review integration, user-controlled capacity and evidence limits.
