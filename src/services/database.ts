@@ -2,10 +2,11 @@ import { workspaceDatabaseName } from "./workspaceScope";
 
 const IS_TEST = import.meta.env.MODE === "test";
 export const DB_NAME = IS_TEST ? "studyvault_test_db" : "studyvault_db";
-export const DB_VERSION = 4;
+export const DB_VERSION = 5;
 const LEGACY_DB_VERSION = 2;
 export const STORE_SYNC_RECOVERY = "sync_recovery";
 export const STORE_PDF_INDEX = "pdf_index";
+export const STORE_BACKUP_JOURNAL = "backup_restore_journal";
 
 export const STORE_SUBJECTS = "subjects";
 export const STORE_RESOURCES = "resources";
@@ -32,6 +33,7 @@ function openDatabase(name: string, version: number): Promise<IDBDatabase> {
             }
             if (version >= 3 && !db.objectStoreNames.contains(STORE_SYNC_RECOVERY)) db.createObjectStore(STORE_SYNC_RECOVERY, { keyPath: "id" });
             if (version >= 4 && !db.objectStoreNames.contains(STORE_PDF_INDEX)) db.createObjectStore(STORE_PDF_INDEX, { keyPath: "id" });
+            if (version >= 5 && !db.objectStoreNames.contains(STORE_BACKUP_JOURNAL)) db.createObjectStore(STORE_BACKUP_JOURNAL, { keyPath: "id" });
         };
 
         request.onsuccess = () => {

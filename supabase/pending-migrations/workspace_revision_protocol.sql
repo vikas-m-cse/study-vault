@@ -54,7 +54,7 @@ create function public.apply_workspace_mutation(
     p_account_id uuid, p_collection text, p_record_id text,
     p_expected_revision integer, p_data jsonb, p_deleted boolean, p_operation_id uuid
 ) returns jsonb
-language plpgsql security definer set search_path = '' as $
+language plpgsql security definer set search_path = '' as $rpc$
 declare
     owner_id uuid := auth.uid();
     current_row public.workspace_records%rowtype;
@@ -102,7 +102,7 @@ begin
     end if;
     return jsonb_build_object('status','conflict','record',to_jsonb(current_row));
 end;
-$$;
+$rpc$;
 revoke all on function public.apply_workspace_mutation(uuid,text,text,integer,jsonb,boolean,uuid) from public, anon, authenticated;
 grant execute on function public.apply_workspace_mutation(uuid,text,text,integer,jsonb,boolean,uuid) to authenticated;
 commit;

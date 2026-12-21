@@ -1,4 +1,6 @@
+import { useMemo } from "react";
 import { safeWebUrl } from "../services/resourceSafety";
+import { safeEditorDocument } from "../services/noteSerialization";
 import { EditorContent, useEditor } from "@tiptap/react";
 import CharacterCount from "@tiptap/extension-character-count";
 import CodeBlock from "@tiptap/extension-code-block";
@@ -76,6 +78,7 @@ function ToolbarButton({
 }
 
 export function NoteEditor({ content, readOnly = false, onChange }: NoteEditorProps) {
+    const safeContent=useMemo(()=>safeEditorDocument(content),[content]);
     const editor = useEditor({
         editable: !readOnly,
         extensions: [
@@ -95,7 +98,7 @@ export function NoteEditor({ content, readOnly = false, onChange }: NoteEditorPr
             TextAlign.configure({ types: ["heading", "paragraph"] }),
             CharacterCount,
         ],
-        content,
+        content:safeContent,
         onUpdate: ({ editor: currentEditor }) => {
             onChange({
                 content: currentEditor.getJSON() as TipTapDocument,

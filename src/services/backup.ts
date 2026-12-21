@@ -1,3 +1,7 @@
+import { hasUnfinishedLocalDrafts } from "./localDraftGuard";
+import { hasWorkspaceLease } from "./workspaceLease";
+import { downloadAttachment } from "./resourceSafety";
+import { isValidTipTapDocument } from "./noteSerialization";
 import { isPortableWorkspaceKey, RETRY_QUEUE_KEY, REVISION_KEY, sanitizeResourceForWorkspace, workspaceStorage } from "./workspaceScope";
 import {
   openStudyVaultDB,
@@ -6,11 +10,16 @@ import {
   STORE_NOTES,
   STORE_RESOURCES,
   STORE_SUBJECTS,
+  STORE_PDF_INDEX,
+  STORE_BACKUP_JOURNAL,
 } from "./database";
 
 const STORE_NAMES = [STORE_SUBJECTS, STORE_RESOURCES, STORE_FILES, STORE_NOTES, STORE_FOLDERS] as const;
 const BACKUP_FORMAT = "studyvault-backup";
 const BACKUP_VERSION = 1;
+export const MAX_BACKUP_BYTES=512*1024*1024;
+const JOURNAL_ID="pending";
+type Journal={id:typeof JOURNAL_ID;phase:"prepared"|"committed";before:Record<string,string>;after:Record<string,string>;revision:string|null};
 
 type EncodedBlob = { __studyVaultBlob: true; type: string; dataUrl: string };
 type Backup = {
@@ -83,7 +92,7 @@ function decodeBlob(value: unknown): unknown {
 function validateBackup(value: unknown): asserts value is Backup {
   if (!value || typeof value !== "object") throw new Error("The selected file is not a StudyVault backup.");
   const backup = value as Partial<Backup>;
-  if (backup.format !== BACKUP_FORMAT || backup.version !== BACKUP_VERSION || !backup.stores || typeof backup.stores !== "object") {
+  if (backup.format !== BACKUP_FORMAT || backup.version !== BACKUP_VERSION || !backup.stores || typeof backup.stores !== "object" || Array.isArray(backup.stores)) {
     throw new Error("Unsupported or invalid StudyVault backup format.");
   }
   for (const name of STORE_NAMES) {
@@ -92,7 +101,7 @@ function validateBackup(value: unknown): asserts value is Backup {
   if (!backup.localState || typeof backup.localState !== "object" || Array.isArray(backup.localState)) {
     throw new Error("Backup is missing local study settings.");
   }
-  if (Object.values(backup.localState).some((entry) => typeof entry !== "string")) {
+  if (Object.keys(backup.localState).length>256||Object.values(backup.localState).some((entry) => typeof entry !== "string")) {
     throw new Error("Backup contains invalid local study settings.");
   }
 }
@@ -120,75 +129,102 @@ export async function downloadStudyVaultBackup(): Promise<void> {
     stores: Object.fromEntries(storeEntries),
     localState,
   };
-  const blob = new Blob([JSON.stringify(backup)], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = `studyvault-backup-${new Date().toISOString().slice(0, 10)}.json`;
-  anchor.click();
-  URL.revokeObjectURL(url);
+  const blob=new Blob([JSON.stringify(backup)],{type:"application/json"});
+  if(blob.size>MAX_BACKUP_BYTES)throw new Error("This single-file backup exceeds 512 MB. Keep your existing workspace and export a smaller library.");
+  downloadAttachment(blob,`studyvault-backup-${new Date().toISOString().slice(0,10)}.json`);
 }
 
-export async function restoreStudyVaultBackup(file: File): Promise<void> {
-  const parsed: unknown = JSON.parse(await file.text());
-  validateBackup(parsed);
-  const pending = workspaceStorage.getItem(RETRY_QUEUE_KEY);
-  if (pending && pending !== "[]") throw new Error("There are pending cloud changes. Reconnect and let synchronization finish before replacing your local workspace.");
-
-  // Decode and validate all records before opening the write transaction.
-  const decoded = new Map<string, unknown[]>();
-  for (const name of STORE_NAMES) {
-    const records = parsed.stores[name];
-    decoded.set(name, records.map((record) => {
-      if (!record || typeof record !== "object") throw new Error(`Backup contains invalid data in "${name}".`);
-      if ("blob" in record) {
-        const item = record as Record<string, unknown>;
-        return { ...item, blob: decodeBlob(item.blob) };
-      }
-      return name === STORE_RESOURCES ? sanitizeResourceForWorkspace(record) : record;
-    }));
-  }
-
-  const db = await openStudyVaultDB();
-  // Imported content has no verified cloud baseline.
-  workspaceStorage.removeItem(REVISION_KEY);
-  const tx = db.transaction([...STORE_NAMES], "readwrite");
-  const completed = transactionResult(tx);
-  for (const name of STORE_NAMES) {
-    const store = tx.objectStore(name);
-    store.clear();
-    for (const record of decoded.get(name) ?? []) store.put(record);
-  }
-  await completed;
-
-  // Keep unrelated localStorage keys intact. If applying settings fails, make a best-effort
-  // rollback of StudyVault-owned settings so an interrupted restore is not left half-applied.
-  const previousLocalState: Record<string, string> = {};
-  for (const key of workspaceStorage.keys().filter(isPortableWorkspaceKey)) {
-    const value = workspaceStorage.getItem(key);
-    if (value !== null) previousLocalState[key] = value;
-  }
-
-  try {
-    const keysToRemove = Object.keys(previousLocalState);
-    keysToRemove.forEach((key) => workspaceStorage.removeItem(key));
-    for (const [key, value] of Object.entries(parsed.localState)) {
-      if (isPortableWorkspaceKey(key)) workspaceStorage.setItem(key, value);
+function currentSettings():Record<string,string>{
+    return Object.fromEntries(workspaceStorage.keys().filter(isPortableWorkspaceKey).flatMap(key=>{const value=workspaceStorage.getItem(key);return value===null?[]:[[key,value]];}));
+}
+function applySettings(state:Record<string,string>,revision:string|null){
+    for(const key of workspaceStorage.keys().filter(isPortableWorkspaceKey))workspaceStorage.removeItem(key);
+    for(const [key,value] of Object.entries(state))if(isPortableWorkspaceKey(key))workspaceStorage.setItem(key,value);
+    if(revision===null)workspaceStorage.removeItem(REVISION_KEY);else workspaceStorage.setItem(REVISION_KEY,revision);
+}
+function assertRestoreSafe(){
+    if(import.meta.env.MODE!=="test"&&!hasWorkspaceLease())throw new Error("Restore needs exclusive workspace access. Close other tabs or use a browser that supports workspace locking.");
+    if(hasUnfinishedLocalDrafts())throw new Error("Finish saving your open edits before restoring a backup.");
+    const pending=workspaceStorage.getItem(RETRY_QUEUE_KEY);
+    if(pending&&pending!=="[]")throw new Error("There are pending cloud changes. Reconnect and let synchronization finish before replacing your local workspace.");
+    const focus=workspaceStorage.getItem("studyvault-focus-cockpit-v1");
+    if(focus){let state:unknown;try{state=JSON.parse(focus);}catch{throw new Error("The current focus session could not be verified. Reset it before restoring.");}if(state&&typeof state==="object"&&"state" in state&&["running","paused"].includes(String(state.state)))throw new Error("Finish or reset your active focus session before restoring.");}
+}
+async function clearJournal(db:IDBDatabase){
+    const tx=db.transaction(STORE_BACKUP_JOURNAL,"readwrite"),done=transactionResult(tx);
+    tx.objectStore(STORE_BACKUP_JOURNAL).delete(JOURNAL_ID);await done;
+}
+/** A prepared journal selects old settings; a committed journal selects new settings.
+ * Run before mounting any workspace UI after an interruption. */
+export async function recoverInterruptedBackupRestore():Promise<void>{
+    const db=await openStudyVaultDB(),tx=db.transaction(STORE_BACKUP_JOURNAL,"readonly"),done=transactionResult(tx);
+    const journal=await requestResult<Journal|undefined>(tx.objectStore(STORE_BACKUP_JOURNAL).get(JOURNAL_ID));await done;
+    if(!journal)return;
+    if(import.meta.env.MODE!=="test"&&!hasWorkspaceLease())throw new Error("Close other StudyVault tabs before completing backup recovery.");
+    if(journal.phase!=="prepared"&&journal.phase!=="committed")throw new Error("Backup recovery state could not be verified.");
+    try{applySettings(journal.phase==="committed"?journal.after:journal.before,journal.phase==="committed"?null:journal.revision);}
+    catch{throw new Error("Backup recovery needs additional browser storage. Free space without clearing StudyVault data, then retry.");}
+    await clearJournal(db);
+}
+function validateAndDecode(parsed:Backup):Map<string,unknown[]>{
+    const decoded=new Map<string,unknown[]>();
+    for(const name of STORE_NAMES){
+        const ids=new Set<string|number>();
+        decoded.set(name,parsed.stores[name].map(raw=>{
+            if(!raw||typeof raw!=="object"||Array.isArray(raw))throw new Error("Backup contains invalid data in "+name+".");
+            const value=raw as Record<string,unknown>,id=value.id;
+            if(name===STORE_SUBJECTS?typeof id!=="number"||!Number.isSafeInteger(id):typeof id!=="string"||!id.trim()||id.length>512)throw new Error("Backup contains an invalid record ID in "+name+".");
+            if(ids.has(id as string|number))throw new Error("Backup contains duplicate record IDs in "+name+".");ids.add(id as string|number);
+            if(name===STORE_SUBJECTS&&(!["name","description","color"].every(k=>typeof value[k]==="string")))throw new Error("Backup contains an invalid subject.");
+            if(name===STORE_FOLDERS&&(typeof value.name!=="string"||!value.name.trim()))throw new Error("Backup contains an invalid folder.");
+            if(name===STORE_RESOURCES&&(!["title","description","type","createdAt"].every(k=>typeof value[k]==="string")||!Number.isSafeInteger(value.subjectId)))throw new Error("Backup contains invalid resource metadata.");
+            if(name===STORE_NOTES&&(typeof value.title!=="string"||("content" in value&&!isValidTipTapDocument(value.content)&&typeof value.plainText!=="string")))throw new Error("Backup contains an invalid note without recoverable text.");
+            if(name===STORE_FILES){
+                if(typeof value.name!=="string"||typeof value.mimeType!=="string")throw new Error("Backup contains invalid attachment metadata.");
+                const blob=decodeBlob(value.blob);
+                if(!(blob instanceof Blob))throw new Error("Backup contains invalid attachment bytes.");
+                return {...value,blob};
+            }
+            return name===STORE_RESOURCES?sanitizeResourceForWorkspace(value):value;
+        }));
     }
-  } catch (error) {
-    try {
-      for (const key of workspaceStorage.keys().filter(isPortableWorkspaceKey)) workspaceStorage.removeItem(key);
-      for (const [key, value] of Object.entries(previousLocalState)) {
-        workspaceStorage.setItem(key, value);
-      }
-    } catch {
-      // Preserve the original restore error if browser storage itself remains unavailable.
+    const resourceIds=new Set((decoded.get(STORE_RESOURCES) as Array<{id:string}>).map(value=>value.id));
+    if((decoded.get(STORE_FILES) as Array<{id:string}>).some(file=>!resourceIds.has(file.id)))throw new Error("Backup contains an attachment without its resource.");
+    const fileIds=new Set((decoded.get(STORE_FILES) as Array<{id:string}>).map(file=>file.id));
+    decoded.set(STORE_RESOURCES,(decoded.get(STORE_RESOURCES) as Array<Record<string,unknown>>).map(resource=>({...resource,hasFile:fileIds.has(String(resource.id))})));
+    return decoded;
+}
+
+export async function restoreStudyVaultBackup(file:File):Promise<void>{
+    if(file.size>MAX_BACKUP_BYTES)throw new Error("This backup exceeds the 512 MB single-file import limit.");
+    assertRestoreSafe();
+    const parsed:unknown=JSON.parse(await file.text());validateBackup(parsed);
+    const decoded=validateAndDecode(parsed);
+    assertRestoreSafe();
+    await recoverInterruptedBackupRestore();
+    const db=await openStudyVaultDB();
+    const next=Object.fromEntries(Object.entries(parsed.localState).filter(([key])=>isPortableWorkspaceKey(key)&&key!=="studyvault-focus-cockpit-v1"));
+    const journal:Journal={id:JOURNAL_ID,phase:"prepared",before:currentSettings(),after:next,revision:workspaceStorage.getItem(REVISION_KEY)};
+    // Write recovery intent first, before touching any user material.
+    const prepare=db.transaction(STORE_BACKUP_JOURNAL,"readwrite"),prepared=transactionResult(prepare);
+    prepare.objectStore(STORE_BACKUP_JOURNAL).add(journal);await prepared;
+    try{
+        assertRestoreSafe();
+        const tx=db.transaction([...STORE_NAMES,STORE_PDF_INDEX,STORE_BACKUP_JOURNAL],"readwrite"),done=transactionResult(tx);
+        try{
+            for(const name of STORE_NAMES){const store=tx.objectStore(name);store.clear();for(const record of decoded.get(name)??[])store.add(record);}
+            // Indexes are derived; never retain a prior file's text after replacing its library.
+            tx.objectStore(STORE_PDF_INDEX).clear();
+            tx.objectStore(STORE_BACKUP_JOURNAL).put({...journal,phase:"committed"} satisfies Journal);
+            // Storage errors abort the entire IndexedDB replacement. The prepared journal
+            // survives even if the page closes between this step and transaction completion.
+            applySettings(next,null);
+            await done;
+        }catch(error){try{tx.abort();}catch{/* Already completed. */}await done.catch(()=>undefined);throw error;}
+    }catch(error){
+        await recoverInterruptedBackupRestore();
+        throw new Error("Restore failed; the original local workspace and settings were retained.",{cause:error});
     }
-    throw new Error(
-      error instanceof Error
-        ? `Study data was restored, but settings could not be applied: ${error.message}`
-        : "Study data was restored, but settings could not be applied.",
-      { cause: error },
-    );
-  }
+    // If cleanup fails, opening the workspace replays the committed journal.
+    await clearJournal(db).catch(()=>undefined);
 }

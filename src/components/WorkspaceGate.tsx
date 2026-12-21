@@ -1,3 +1,4 @@
+import { recoverInterruptedBackupRestore } from "../services/backup";
 import { useEffect, useState, type ReactNode } from "react";
 import { inspectLegacyWorkspace, importLegacyWorkspace, skipLegacyWorkspace, type LegacyWorkspaceSummary } from "../services/legacyWorkspaceRecovery";
 import "./auth-screen.css";
@@ -14,7 +15,7 @@ export default function WorkspaceGate({ accountLabel, onSignOut, children }: Pro
 
     useEffect(() => {
         let active = true;
-        inspectLegacyWorkspace().then(result => {
+        recoverInterruptedBackupRestore().then(()=>inspectLegacyWorkspace()).then(result => {
             if (!active) return;
             setSummary(result);
             setState(result ? "decision" : "ready");

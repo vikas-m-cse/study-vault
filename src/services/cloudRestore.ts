@@ -1,5 +1,6 @@
+import { validateCloudCollection } from "./cloudRecordValidation";
 import { rememberCloudRevision } from "./cloudRevision";
-import { workspaceStorage } from "./workspaceScope";
+import { getWorkspaceAccountId,workspaceStorage } from "./workspaceScope";
 import type { Subject } from "../Subjects";
 import type { Resource } from "../types/resource";
 import type { Note, Folder } from "../types/note";
@@ -41,6 +42,7 @@ export async function mergeCloudSubjectsToLocal(): Promise<{
     alreadyPresent: number;
 }> {
     const rows = await pullWorkspaceCollection("subjects");
+    validateCloudCollection(rows,"subjects",getWorkspaceAccountId()??"");
     const active = rows.filter((row) => !row.deleted_at);
     if (active.length === 0) {
         throw new Error("No active cloud subjects were found for this account.");
@@ -118,6 +120,8 @@ export async function restoreCloudWorkspaceToLocal(): Promise<RestoreSummary> {
         "subjects", "resources", "notes", "folders", "timetable", "timetable_completions",
     ];
     const snapshots = await Promise.all(collections.map((collection) => pullWorkspaceCollection(collection)));
+    const owner=getWorkspaceAccountId();if(!owner)throw new Error("Sign in before recovering cloud data.");
+    snapshots.forEach((rows,index)=>validateCloudCollection(rows,collections[index],owner));
     const byCollection = new Map(collections.map((collection, index) => [collection, snapshots[index]]));
     const cloudHasData = snapshots.some((rows) => rows.some((row) => !row.deleted_at));
     if (!cloudHasData) throw new Error("There is no cloud workspace data to restore for this account.");
@@ -245,6 +249,8 @@ export type WorkspaceMergeSummary = {
 export async function mergeCloudWorkspaceToLocal(): Promise<WorkspaceMergeSummary> {
     const collections: CoreCollection[] = ["subjects", "resources", "notes", "folders", "timetable", "timetable_completions"];
     const snapshots = await Promise.all(collections.map((collection) => pullWorkspaceCollection(collection)));
+    const owner=getWorkspaceAccountId();if(!owner)throw new Error("Sign in before recovering cloud data.");
+    snapshots.forEach((rows,index)=>validateCloudCollection(rows,collections[index],owner));
     const byCollection = new Map(collections.map((collection, index) => [collection, snapshots[index]]));
     const active = (collection: CoreCollection) => (byCollection.get(collection) ?? []).filter((row) => !row.deleted_at);
 

@@ -37,14 +37,16 @@ export default function BackupCenter({ onClose }: Props) {
     }
     setBusy("restore");
     setMessage(null);
+    let restored=false;
     try {
       await restoreStudyVaultBackup(file);
+      restored=true;
       setMessage({ kind: "success", text: "Backup restored. StudyVault will reload to show the restored data." });
       window.setTimeout(() => window.location.reload(), 900);
     } catch (error) {
       setMessage({ kind: "error", text: error instanceof Error ? error.message : "Could not restore this backup." });
     } finally {
-      setBusy(null);
+      if(!restored)setBusy(null);
       if (fileRef.current) fileRef.current.value = "";
     }
   };
@@ -60,10 +62,10 @@ export default function BackupCenter({ onClose }: Props) {
         <p className="sv-backup-intro">Your StudyVault library is stored in this account’s private local workspace. Export a backup before switching browsers or devices, clearing site data, or making major changes.</p>
         <div className="sv-backup-actions">
           <button type="button" className="sv-backup-action" onClick={exportBackup} disabled={!!busy}>
-            <span><Download size={18} /></span><strong>{busy === "export" ? "Creating backup…" : "Export full backup"}</strong><small>Notes, folders, subjects, resources, attachments and StudyVault settings.</small>
+            <span><Download size={18} /></span><strong>{busy === "export" ? "Creating backup…" : "Export full backup"}</strong><small>Notes, folders, subjects, resources, attachments and StudyVault settings (up to 512 MB).</small>
           </button>
           <button type="button" className="sv-backup-action" onClick={chooseRestore} disabled={!!busy}>
-            <span><Upload size={18} /></span><strong>{busy === "restore" ? "Restoring backup…" : "Restore from file"}</strong><small>Replaces only this account’s local StudyVault data. Confirmation is required.</small>
+            <span><Upload size={18} /></span><strong>{busy === "restore" ? "Restoring backup…" : "Restore from file"}</strong><small>Replaces only this account’s local StudyVault data. Finish saving edits and stop any active focus session first.</small>
           </button>
         </div>
         <input ref={fileRef} className="sv-backup-file-input" type="file" accept=".json,application/json" onChange={(event) => void restore(event.target.files?.[0])} />

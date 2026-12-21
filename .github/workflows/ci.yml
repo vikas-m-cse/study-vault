@@ -105,3 +105,11 @@ jobs:
         run: npm audit --omit=dev --audit-level=high
       - name: Audit the entire dependency tree
         run: npm audit --audit-level=high
+      - name: Generate a proposed lockfile-only repair for review
+        if: failure()
+        run: |
+          npm audit fix --package-lock-only --ignore-scripts --no-fund || true
+          echo LOCK_PATCH_BEGIN
+          git diff --unified=0 -- package.json package-lock.json
+          echo LOCK_PATCH_END
+          npm audit --audit-level=high

@@ -1,3 +1,4 @@
+import { validateCloudRecord } from "./cloudRecordValidation";
 import { pullWorkspaceCollection, pullWorkspaceRecord, type WorkspaceCollection, type WorkspaceRecord } from "./cloudSync";
 import { getPendingCloudChanges, finishCloudAdoption, type PendingSync } from "./cloudAutoSync";
 import { knownCloudRevision, rememberCloudRevision } from "./cloudRevision";
@@ -25,7 +26,6 @@ export type RecoveryCopy = { id: string; collection: WorkspaceCollection; record
 const idKey = (collection: WorkspaceCollection, id: string) => JSON.stringify([collection, id]);
 const isSetting = (collection: WorkspaceCollection): collection is CollectionSetting => collection === "timetable" || collection === "timetable_completions";
 const object = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === "object" && !Array.isArray(value));
-const strings = (value: unknown) => Array.isArray(value) && value.every(item => typeof item === "string");
 const request = <T,>(req: IDBRequest<T>): Promise<T> => new Promise((resolve, reject) => {
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error ?? new Error("Could not read local workspace."));
@@ -46,34 +46,6 @@ function assertAccount(): string {
     if (!account) throw new Error("Sign in to review cloud changes.");
     assertWorkspaceLease(account);
     return account;
-}
-
-function validate(row: WorkspaceRecord): void {
-    const value = row.data;
-    if (!collections.includes(row.collection) || !row.record_id || !Number.isSafeInteger(row.revision) || row.revision < 1) throw new Error("Invalid cloud record identity.");
-    if (row.collection === "subjects" && (!Number.isSafeInteger(Number(row.record_id)) || String(Number(row.record_id)) !== row.record_id)) throw new Error("Invalid cloud subject ID.");
-    if (row.collection === "timetable" && row.record_id !== "plan" || row.collection === "timetable_completions" && row.record_id !== "by-date") throw new Error("Invalid timetable identity.");
-    if (row.deleted_at) return;
-    if (row.collection === "timetable") {
-        if (!Array.isArray(value) || !value.every(item => object(item) && ["id","title","start","end"].every(key => typeof item[key] === "string") &&
-            typeof item.start === "string" && typeof item.end === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(item.start) && /^([01]\d|2[0-3]):[0-5]\d$/.test(item.end) &&
-            ["class","study","break","meal","personal"].includes(String(item.category)) && ["everyday","weekdays","weekend"].includes(String(item.days)))) throw new Error("Invalid cloud timetable.");
-        return;
-    }
-    if (row.collection === "timetable_completions") {
-        if (!object(value) || !Object.entries(value).every(([date, ids]) => /^\d{4}-\d{2}-\d{2}$/.test(date) && strings(ids))) throw new Error("Invalid cloud timetable completions.");
-        return;
-    }
-    if (!object(value) || String(value.id) !== row.record_id || (row.collection !== "subjects" && typeof value.id !== "string")) throw new Error("Invalid cloud data identity.");
-    const fields = (keys: string[]) => keys.every(key => typeof value[key] === "string");
-    if (row.collection === "subjects" && (typeof value.id !== "number" || !fields(["name","description","color"]))) throw new Error("Invalid cloud subject.");
-    if (row.collection === "folders" && !fields(["name","createdAt"])) throw new Error("Invalid cloud folder.");
-    if (row.collection === "notes" && (!fields(["title","plainText","createdAt","updatedAt"]) || !object(value.content) || value.content.type !== "doc" ||
-        !Array.isArray(value.content.content) || !strings(value.tags) || !strings(value.linkedNoteIds) || typeof value.pinned !== "boolean" ||
-        typeof value.favourite !== "boolean" || !["active","archived","trash"].includes(String(value.status)))) throw new Error("Invalid cloud note.");
-    if (row.collection === "resources" && (!fields(["title","description","createdAt"]) || !Number.isSafeInteger(value.subjectId) ||
-        !["PDF","Document","Image","Link","Note"].includes(String(value.type)) ||
-        (value.cloudFilePath !== undefined && (typeof value.cloudFilePath !== "string" || !value.cloudFilePath.startsWith(`${assertAccount()}/`))))) throw new Error("Invalid cloud resource.");
 }
 
 function localCopy(value: unknown, file: FileRow | undefined): LocalCopy {
@@ -110,7 +82,7 @@ export async function reviewCloudChanges(): Promise<IncomingChange[]> {
     assertWorkspaceLease(accountId);
     const changes: IncomingChange[] = [];
     for (const remote of snapshots.flat()) {
-        validate(remote);
+        validateCloudRecord(remote,accountId);
         const item = pending.find(entry => entry.collection === remote.collection && entry.recordId === remote.record_id);
         const known = knownCloudRevision(remote.collection, remote.record_id);
         const copy = local.get(idKey(remote.collection, remote.record_id)) ?? { value: null, attachment: null };
@@ -136,7 +108,7 @@ function archive(change: IncomingChange, copy: LocalCopy): RecoveryCopy {
 async function verifyRemote(change: IncomingChange): Promise<WorkspaceRecord> {
     const row = await pullWorkspaceRecord(change.remote.collection, change.remote.record_id);
     if (!row || !same(row, change.remote)) throw new Error("The cloud version changed. Refresh and review the latest copy.");
-    validate(row);
+    validateCloudRecord(row,assertAccount());
     return row;
 }
 
