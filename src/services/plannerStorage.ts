@@ -1,3 +1,4 @@
+import { readReviewSchedules } from "./conceptRecovery";
 import { loadExamState } from "./examStorage";
 import { subjectSignals, type ExamSubjectSignal } from "./examCore";
 import { workspaceStorage } from "./workspaceScope";
@@ -7,7 +8,6 @@ import { getLearningEvents, getMastery, masteryPercent } from "./learningCore";
 import { getAllNotes } from "./noteStorage";
 
 export const PLANNER_KEY = "studyvault-adaptive-planner-v1";
-const REVIEW_KEY = "studyvault-review-v2";
 const TIMETABLE_KEY = "studyvault-daily-timetable-v1";
 const record = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === "object" && !Array.isArray(value));
 const int = (value: unknown,min: number,max: number): value is number => typeof value==="number" && Number.isSafeInteger(value) && value>=min && value<=max;
@@ -45,9 +45,7 @@ export function savePlannerState(state: PlannerState): void {
 export type PlannerEvidence = { concepts: PlannerConcept[]; timetable: TimetableBlock[] | null; reviewedEstimateByDate: Record<string,number>; examSignals?: ExamSubjectSignal[]; examEvidenceUnavailable?: boolean };
 export async function loadPlannerEvidence(now = Date.now()): Promise<PlannerEvidence> {
     const notes = (await getAllNotes()).filter(note=>note.status==="active");
-    const raw = workspaceStorage.getItem(REVIEW_KEY);
-    const scheduleRaw: unknown = raw===null ? {} : JSON.parse(raw);
-    if (!record(scheduleRaw)) throw new Error("Saved review schedule could not be read.");
+    const scheduleRaw = readReviewSchedules();
     const mastery = getMastery();
     if (!record(mastery)) throw new Error("Saved practice evidence could not be read.");
     const concepts = notes.flatMap(note=>buildReviewConcepts(note)).map(concept=>{

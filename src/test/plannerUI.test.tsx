@@ -4,6 +4,7 @@ import AdaptivePlanner from "../AdaptivePlanner";
 import Review from "../Review";
 import { bindWorkspaceAccount } from "../services/workspaceScope";
 import { loadPlannerState, loadPlannerEvidence } from "../services/plannerStorage";
+import { stableConceptId } from "../services/conceptIdentity";
 import { getLearningEvents } from "../services/learningCore";
 import { createNote } from "../services/noteStorage";
 import { saveSubjects } from "../services/storage";
@@ -12,6 +13,8 @@ import type { Subject } from "../Subjects";
 
 const subjects:Subject[]=[{id:1,name:"Physics",description:"Mechanics",color:"blue"}];
 const note:Note={id:"force",title:"Newton's laws",subjectId:1,content:{type:"doc",content:[{type:"paragraph",content:[{type:"text",text:"Force equals mass times acceleration."}]}]},plainText:"Force equals mass times acceleration.",tags:[],pinned:false,favourite:false,status:"active",createdAt:"2026-01-01T00:00:00Z",updatedAt:"2026-01-01T00:00:00Z",linkedNoteIds:[]};
+const forceId=stableConceptId(note.id,"",note.plainText);
+const otherId=stableConceptId("other","","Unrelated concept");
 function setup(){
     bindWorkspaceAccount("student-a");
     const review=vi.fn(); const props={subjects,onOpenReview:review,onOpenSubject:vi.fn(),onOpenTimetable:vi.fn(),onOpenFocus:vi.fn()};
@@ -50,23 +53,23 @@ describe("adaptive planner workflows",()=>{
         await createNote(note);
         render(<AdaptivePlanner {...props}/>);
         fireEvent.click(await screen.findByRole("button",{name:"Start recall"}));
-        expect(review).toHaveBeenCalledWith(["force::0"]);
+        expect(review).toHaveBeenCalledWith([forceId]);
     });
     it("planned recall constrains the actual Review session and records evidence",async()=>{
         const {props}=setup();
         await saveSubjects(subjects);
         await createNote(note);
         await createNote({...note,id:"other",title:"Other concept",plainText:"Unrelated concept",content:{type:"doc",content:[{type:"paragraph",content:[{type:"text",text:"Unrelated concept"}]}]}});
-        render(<Review resources={[]} subjects={props.subjects} plannedConceptIds={["force::0"]} onBackToPlanner={vi.fn()}/>);
+        render(<Review resources={[]} subjects={props.subjects} plannedConceptIds={[forceId]} onBackToPlanner={vi.fn()}/>);
         expect(await screen.findByRole("heading",{name:"Planned recall session"})).toBeTruthy();
         fireEvent.click(await screen.findByRole("button",{name:"I can't recall"}));
         fireEvent.click(screen.getByRole("button",{name:/Again: I could not recall/}));
         expect(await screen.findByRole("heading",{name:"Session complete."})).toBeTruthy();
         expect(screen.queryByRole("heading",{name:"Other concept"})).toBeNull();
         await waitFor(()=>expect(getLearningEvents()).toHaveLength(1));
-        expect(getLearningEvents()[0]).toMatchObject({conceptId:"force::0",outcome:"incorrect"});
+        expect(getLearningEvents()[0]).toMatchObject({conceptId:forceId,outcome:"incorrect"});
         const evidence=await loadPlannerEvidence();
-        expect(evidence.concepts.find(c=>c.id==="force::0")?.dueAt).not.toBeNull();
-        expect(evidence.concepts.find(c=>c.id==="other::0")?.dueAt).toBeNull();
+        expect(evidence.concepts.find(c=>c.id===forceId)?.dueAt).not.toBeNull();
+        expect(evidence.concepts.find(c=>c.id===otherId)?.dueAt).toBeNull();
     });
 });

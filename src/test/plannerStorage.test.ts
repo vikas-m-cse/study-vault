@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { bindWorkspaceAccount, resetWorkspaceScopeForTests, isPortableWorkspaceKey, workspaceStorage } from "../services/workspaceScope";
 import { emptyPlannerState, localDateKey } from "../services/adaptivePlanner";
 import { PLANNER_KEY, loadPlannerEvidence, loadPlannerState, savePlannerState } from "../services/plannerStorage";
+import { buildReviewConcepts } from "../services/reviewSession";
 import { createNote } from "../services/noteStorage";
 import { recordLearningEvent } from "../services/learningCore";
 import type { Note } from "../types/note";
@@ -35,7 +36,7 @@ describe("planner persistence and learning evidence",()=>{
         await createNote(note);
         await createNote({...note,id:"archived",status:"archived"});
         const now=new Date("2026-12-21T12:00:00").getTime();
-        const id="note-a::0";
+        const id=buildReviewConcepts(note)[0].id;
         const schedule={ [id]:{level:1,nextReviewAt:now+60000,lastReviewedAt:now-1000,streak:1,attempts:1} };
         workspaceStorage.setItem("studyvault-review-v2",JSON.stringify(schedule));
         recordLearningEvent({conceptId:id,questionType:"recall",outcome:"incorrect",confidence:30,at:now-1000,nextReviewAt:now+60000,reviewLevel:1});

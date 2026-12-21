@@ -1,3 +1,4 @@
+import { stableConceptId } from "./conceptIdentity";
 import type { Note, TipTapNode } from "../types/note";
 import { chooseNextInterval } from "./learningCore";
 
@@ -27,24 +28,27 @@ export type ReviewConcept = {
   subjectName?: string;
   subjectId?: number;
   tags: string[];
+  sourceHeading?: string;
 };
 
 function getNodeText(node: TipTapNode): string {
   if (typeof node.text === "string") return node.text;
-  return (node.content ?? []).map(getNodeText).join(" ").replace(/\s+/g, " ").trim();
+  if (node.type === "hardBreak") return "\n";
+  const separator = ["paragraph","heading","codeBlock"].includes(node.type) ? "" : "\n";
+  return (node.content ?? []).map(getNodeText).join(separator);
 }
 
 function collectBlocks(nodes: TipTapNode[], blocks: ReviewBlock[] = []): ReviewBlock[] {
   for (const node of nodes) {
     if (node.type === "heading") {
-      const text = getNodeText(node);
+      const text = getNodeText(node).trim();
       if (text) blocks.push({ kind: "heading", text });
       continue;
     }
 
-    if (node.type === "paragraph" || node.type === "list_item" || node.type === "blockquote" || node.type === "codeBlock") {
+    if (node.type === "paragraph" || (node.type === "list_item" || node.type === "listItem" || node.type === "taskItem") || node.type === "blockquote" || node.type === "codeBlock") {
       const text = getNodeText(node);
-      if (text) blocks.push({ kind: "text", text });
+      if (text.trim()) blocks.push({ kind: "text", text });
       continue;
     }
 
@@ -88,14 +92,15 @@ function splitLongText(text: string, maxChars = 850): string[] {
   return fallback;
 }
 
-/** Keep positional concept IDs compatible with already-saved review history. */
-export function buildReviewConcepts(note: Note, subjectName?: string): ReviewConcept[] {
+/** Extract the legacy chunks without changing their text. */
+function extractReviewConcepts(note: Note, subjectName?: string): ReviewConcept[] {
   const blocks = collectBlocks(note.content.content);
   const concepts: Omit<ReviewConcept, "index" | "totalInNote">[] = [];
 
   const hasHeadings = blocks.some((block) => block.kind === "heading");
   if (hasHeadings) {
     let currentTitle = note.title;
+    let sourceHeading = "";
     let currentBlocks: string[] = [];
 
     const flush = () => {
@@ -113,6 +118,7 @@ export function buildReviewConcepts(note: Note, subjectName?: string): ReviewCon
           subjectName,
           subjectId: note.subjectId,
           tags: note.tags,
+          sourceHeading,
         });
       });
       currentBlocks = [];
@@ -122,6 +128,7 @@ export function buildReviewConcepts(note: Note, subjectName?: string): ReviewCon
       if (block.kind === "heading") {
         flush();
         currentTitle = block.text;
+        sourceHeading = block.text;
       } else {
         currentBlocks.push(block.text);
       }
@@ -163,6 +170,18 @@ export function buildReviewConcepts(note: Note, subjectName?: string): ReviewCon
 
   const total = concepts.length;
   return concepts.map((concept, index) => ({ ...concept, index: index + 1, totalInNote: total }));
+}
+
+/** A changed source revision starts fresh instead of inheriting unrelated scores.
+ * Exact duplicate chunks in the same heading are one retrievable concept. */
+export function buildReviewConcepts(note: Note, subjectName?: string): ReviewConcept[] {
+  const revisions = new Map<string, ReviewConcept>();
+  for (const concept of extractReviewConcepts(note, subjectName)) {
+    const id = stableConceptId(note.id, concept.sourceHeading ?? "", concept.answer);
+    if (!revisions.has(id)) revisions.set(id, { ...concept, id });
+  }
+  const result = [...revisions.values()];
+  return result.map((concept, index) => ({ ...concept, index: index+1, totalInNote: result.length }));
 }
 
 /** Remaining workload is a cap, not a replenishing window. */

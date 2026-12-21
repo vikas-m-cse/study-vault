@@ -64,3 +64,8 @@ These are feature benchmarks, not an instruction to copy another product's inter
 ### Exam preparation intelligence (implemented in cumulative draft)
 
 Versioned syllabus/question bank, retrieval practice, timed mock exams, immutable results, mistake retries and evidence-driven planner topic recommendations. See [exam preparation design](exam-preparation-intelligence.md) for research and scope limits.
+
+
+### Intelligent knowledge foundation (implemented in cumulative draft)
+
+Content-versioned review identity, explicit legacy recovery, directed note connections/backlinks, accessible focused knowledge map and local weighted passage retrieval. See [design and migration](intelligent-knowledge-system.md). PDF annotations, embeddings and source-grounded generative assistance remain separate milestones.

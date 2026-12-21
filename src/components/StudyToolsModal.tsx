@@ -23,6 +23,7 @@ import {
   X,
   Zap,
 } from "lucide-react";
+import { sha256CodeUnits } from "../services/conceptIdentity";
 import type { Note, TipTapNode } from "../types/note";
 import { adaptiveNeed, getAdaptiveAction, getMastery, recordLearningEvent, type QuestionType } from "../services/learningCore";
 
@@ -371,7 +372,8 @@ export default function StudyToolsModal({ note, onClose }: StudyToolsModalProps)
   const currentMission = mission[missionStep] ?? mission[0];
   const missionScore = missionSubmitted && currentMission ? evaluateAttempt(missionAnswer, currentMission.reference) : 0;
   const missionDone = missionStep >= mission.length - 1 && missionSubmitted && missionScore >= 40;
-  const currentMastery = currentMission ? getMastery()[`${note.id}::${currentMission.concept}`] : undefined;
+  const missionId = currentMission ? note.id+"::tool-v2:"+sha256CodeUnits(JSON.stringify(["mission",currentMission.reference])) : "";
+  const currentMastery = currentMission ? getMastery()[missionId] : undefined;
   const adaptiveMissionAction = getAdaptiveAction(currentMastery);
   const wordCount = note.plainText.trim().split(/\s+/).filter(Boolean).length;
   const conceptCount = keywords(note.plainText, 10).length;
@@ -381,7 +383,8 @@ export default function StudyToolsModal({ note, onClose }: StudyToolsModalProps)
   const missedCards = flashcards.map((_, index) => index).filter(index => flashcardRatings[index] === "missed");
   const currentFlashcard = flashcards[flashcardIndex];
   const flashcardConcept = currentFlashcard ? conceptName(currentFlashcard.question.replace(/^What is (?:the core idea behind |the role of |the concept of )/i, "")) : "this concept";
-  const flashcardMastery = currentFlashcard ? getMastery()[note.id + "::" + flashcardConcept] : undefined;
+  const flashcardId = currentFlashcard ? note.id+"::tool-v2:"+sha256CodeUnits(JSON.stringify(["flashcard",currentFlashcard.question,currentFlashcard.answer])) : "";
+  const flashcardMastery = currentFlashcard ? getMastery()[flashcardId] : undefined;
   const flashcardNeed = adaptiveNeed(flashcardMastery);
   const flashcardAction = getAdaptiveAction(flashcardMastery);
 
@@ -427,7 +430,7 @@ export default function StudyToolsModal({ note, onClose }: StudyToolsModalProps)
     setFlashcardRatings(prev => ({ ...prev, [flashcardIndex]: outcome }));
 
     recordLearningEvent({
-      conceptId: note.id + "::" + flashcardConcept,
+      conceptId: flashcardId,
       questionType: "recall",
       outcome: outcome === "known" ? "correct" : "incorrect",
       confidence: outcome === "known" ? 80 : 30,
@@ -598,7 +601,7 @@ export default function StudyToolsModal({ note, onClose }: StudyToolsModalProps)
                               : "recall";
                           const outcome = missionScore >= 70 ? "correct" : missionScore >= 40 ? "partial" : "incorrect";
                           recordLearningEvent({
-                            conceptId: `${note.id}::${currentMission.concept}`,
+                            conceptId: missionId,
                             questionType,
                             outcome,
                             confidence: missionConfidence * 20,

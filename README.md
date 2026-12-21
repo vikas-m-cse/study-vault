@@ -111,3 +111,8 @@ The transformation layer is intentionally source-grounded and local-first. It is
 ### Exam preparation intelligence
 
 Build syllabus topics and reusable question banks, practise with corrective feedback, take timed mock exams, review versioned results and retry mistakes. Current-question evidence informs the adaptive study planner without mixing objective marks and self-rated written responses. See [design and research](docs/exam-preparation-intelligence.md).
+
+
+### Intelligent knowledge system
+
+Versioned source identities prevent moved/edited note sections from inheriting unrelated review scores. Inspect and explicitly recover eligible legacy history; connect notes and backlinks, navigate focused maps and search actual note passages. See [architecture and migration](docs/intelligent-knowledge-system.md).

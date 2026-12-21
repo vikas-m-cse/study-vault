@@ -1,4 +1,4 @@
-import { workspaceStorage } from "./services/workspaceScope";
+import { readRevisionEntries, type RevisionEntry } from "./services/conceptRecovery";
 
 import {
     BookOpen,
@@ -25,23 +25,9 @@ type DashboardProps = {
     onOpenPlanner?: () => void;
 };
 
-type RevisionEntry = {
-    conceptId: string;
-    title: string;
-    answer: string;
-    reviewedAt: number;
-};
-
 function getRecentRevisionEntries(): RevisionEntry[] {
-    try {
-        const raw = workspaceStorage.getItem("studyvault-revision-recap-v1");
-        if (!raw) return [];
-        const cutoff = Date.now() - 24 * 60 * 60 * 1000;
-        const entries = JSON.parse(raw) as RevisionEntry[];
-        return entries.filter((entry) => entry.reviewedAt >= cutoff).slice(-3).reverse();
-    } catch {
-        return [];
-    }
+    const cutoff=Date.now()-24*60*60*1000;
+    return readRevisionEntries().filter(entry=>entry.reviewedAt>=cutoff).slice(-3).reverse();
 }
 
 export default function Dashboard({

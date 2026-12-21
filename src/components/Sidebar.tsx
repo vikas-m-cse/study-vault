@@ -10,6 +10,7 @@ import {
     CalendarDays,
     CalendarCheck,
     ClipboardList,
+    Network,
     Timer,
     Settings,
     Library,
@@ -36,6 +37,10 @@ const navigationItems = [
     {
         label: "Notes",
         icon: FileText,
+    },
+    {
+        label: "Knowledge",
+        icon: Network,
     },
     {
         label: "Favourites",

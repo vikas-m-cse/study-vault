@@ -23,6 +23,7 @@ import {
     Trash2,
     X,
 } from "lucide-react";
+import NoteConnections from "./components/NoteConnections";
 import { NoteEditor, type NoteEditorChange } from "./components/NoteEditor";
 import StudyToolsModal from "./components/StudyToolsModal";
 import type { Note, Folder as NoteFolder } from "./types/note";
@@ -48,6 +49,7 @@ type NotesProps = {
     openFolderId?: string;
     initialFilter?: NotesFilter;
     onOpenReview?: (noteId: string) => void;
+    onOpenKnowledge?: (noteId: string) => void;
 };
 
 type NotesFilter = "all" | "pinned" | "favourites" | "recent" | "archived" | "trash" | `folder:${string}` | `tag:${string}`;
@@ -79,7 +81,7 @@ function noteMatchesSearch(note: Note, search: string): boolean {
     );
 }
 
-export default function Notes({ resources, subjects, openNoteId, openFolderId, initialFilter = "all", onOpenReview }: NotesProps) {
+export default function Notes({ resources, subjects, openNoteId, openFolderId, initialFilter = "all", onOpenReview, onOpenKnowledge }: NotesProps) {
     const [notes, setNotes] = useState<Note[]>([]);
     const [folders, setFolders] = useState<NoteFolder[]>([]);
     const [drafts, setDrafts] = useState<Drafts>({});
@@ -726,7 +728,7 @@ export default function Notes({ resources, subjects, openNoteId, openFolderId, i
                                         })}
                                     />
                                 </label>
-
+                                {!selectedRecord?.legacy&&<NoteConnections key={selectedNote.id} note={selectedNote} notes={visibleRecords.filter(r=>!r.legacy).map(r=>r.note)} onUpdate={ids=>updateSelectedNote({linkedNoteIds:ids})} onOpen={id=>{setSearch("");setFilter("all");selectNote(id);}} onOpenKnowledge={onOpenKnowledge?()=>onOpenKnowledge(selectedNote.id):undefined}/>}
                                 </>
                                 )}
                                 {selectedRecord?.legacy && !readingMode && (

@@ -1,3 +1,4 @@
+import { projectConceptEvents, projectConceptRecord } from "./conceptRecovery";
 import { workspaceStorage } from "./workspaceScope";
 export type QuestionType =
   | "recall"
@@ -74,16 +75,16 @@ function notifyLearningUpdated() {
 }
 
 export function getMastery(): Record<string, ConceptMastery> {
-  return read<Record<string, ConceptMastery>>(STORAGE_KEY, {});
+  return projectConceptRecord(read<Record<string, ConceptMastery>>(STORAGE_KEY, {}));
 }
 
 export function getLearningEvents(): LearningEvent[] {
-  return read<LearningEvent[]>(EVENT_KEY, []);
+  return projectConceptEvents(read<LearningEvent[]>(EVENT_KEY, []));
 }
 
 export function recordLearningEvent(event: LearningEvent): ConceptMastery {
-  const mastery = getMastery();
-  const current = mastery[event.conceptId] ?? {
+  const mastery = read<Record<string, ConceptMastery>>(STORAGE_KEY, {});
+  const current = projectConceptRecord(mastery)[event.conceptId] ?? {
     attempts: 0,
     correct: 0,
     partial: 0,
@@ -96,27 +97,29 @@ export function recordLearningEvent(event: LearningEvent): ConceptMastery {
     questionTypeAttempts: {},
   };
 
-  current.attempts += 1;
-  current.confidenceSum += event.confidence;
-  current.confidenceCount += 1;
+  // Clone a recovered fallback before updating; the original historical record stays intact.
+  const next = { ...current, dimensionScores: { ...current.dimensionScores }, questionTypeAttempts: { ...current.questionTypeAttempts } };
+  next.attempts += 1;
+  next.confidenceSum += event.confidence;
+  next.confidenceCount += 1;
   if (typeof event.evidenceScore === "number") {
-    current.evidenceSum = (current.evidenceSum ?? 0) + event.evidenceScore;
-    current.evidenceCount = (current.evidenceCount ?? 0) + 1;
+    next.evidenceSum = (next.evidenceSum ?? 0) + event.evidenceScore;
+    next.evidenceCount = (next.evidenceCount ?? 0) + 1;
   }
-  current.lastOutcome = event.outcome;
-  current.lastQuestionType = event.questionType;
-  current.questionTypeAttempts[event.questionType] =
-    (current.questionTypeAttempts[event.questionType] ?? 0) + 1;
+  next.lastOutcome = event.outcome;
+  next.lastQuestionType = event.questionType;
+  next.questionTypeAttempts[event.questionType] =
+    (next.questionTypeAttempts[event.questionType] ?? 0) + 1;
 
   if (event.outcome === "correct") {
-    current.correct += 1;
-    current.streak += 1;
+    next.correct += 1;
+    next.streak += 1;
   } else if (event.outcome === "partial") {
-    current.partial += 1;
-    current.streak = 0;
+    next.partial += 1;
+    next.streak = 0;
   } else {
-    current.incorrect += 1;
-    current.streak = 0;
+    next.incorrect += 1;
+    next.streak = 0;
   }
 
   const dimension: MasteryDimension =
@@ -126,22 +129,22 @@ export function recordLearningEvent(event: LearningEvent): ConceptMastery {
       : event.questionType === "reverse" ? "transfer"
       : "recall";
 
-  const oldScore = current.dimensionScores[dimension] ?? 0;
+  const oldScore = next.dimensionScores[dimension] ?? 0;
   const outcomeScore = event.outcome === "correct" ? 100 : event.outcome === "partial" ? 60 : 0;
-  current.dimensionScores[dimension] = Math.round(oldScore * 0.65 + outcomeScore * 0.35);
-  current.lastReviewedAt = event.at;
-  if (typeof event.nextReviewAt === "number" && Number.isFinite(event.nextReviewAt)) current.nextReviewAt = event.nextReviewAt;
-  if (typeof event.reviewLevel === "number" && Number.isFinite(event.reviewLevel)) current.bestLevel = Math.max(current.bestLevel, event.reviewLevel);
+  next.dimensionScores[dimension] = Math.round(oldScore * 0.65 + outcomeScore * 0.35);
+  next.lastReviewedAt = event.at;
+  if (typeof event.nextReviewAt === "number" && Number.isFinite(event.nextReviewAt)) next.nextReviewAt = event.nextReviewAt;
+  if (typeof event.reviewLevel === "number" && Number.isFinite(event.reviewLevel)) next.bestLevel = Math.max(next.bestLevel, event.reviewLevel);
 
-  mastery[event.conceptId] = current;
+  mastery[event.conceptId] = next;
   write(STORAGE_KEY, mastery);
 
-  const events = getLearningEvents();
+  const events = read<LearningEvent[]>(EVENT_KEY, []);
   events.push(event);
   write(EVENT_KEY, events.slice(-1000));
   notifyLearningUpdated();
 
-  return current;
+  return next;
 }
 
 export function masteryPercent(value?: ConceptMastery): number {
@@ -263,10 +266,10 @@ export function getNextBestAction(value?: ConceptMastery): NextLearningAction {
 }
 
 export function recordMasteryLevel(conceptId: string, level: number) {
-  const mastery = getMastery();
-  const current = mastery[conceptId];
+  const mastery = read<Record<string, ConceptMastery>>(STORAGE_KEY, {});
+  const current = projectConceptRecord(mastery)[conceptId];
   if (!current) return;
-  current.bestLevel = Math.max(current.bestLevel, level);
+  mastery[conceptId] = { ...current, bestLevel: Math.max(current.bestLevel,level) };
   write(STORAGE_KEY, mastery);
 }
 

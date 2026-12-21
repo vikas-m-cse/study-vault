@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Note, TipTapNode } from "../types/note";
 import { buildReviewConcepts, compareDueDates, getReviewRatingPlan, isReviewDue, remainingReviewSlots } from "../services/reviewSession";
+import { stableConceptId, isStableConceptId } from "../services/conceptIdentity";
 import { getMastery, recordLearningEvent } from "../services/learningCore";
 
 const now = 1_800_000_000_000;
@@ -15,12 +16,12 @@ const note = (content: TipTapNode[]): Note => ({
 beforeEach(() => localStorage.clear());
 
 describe("shared review concepts", () => {
-  it("preserves the existing concept IDs, headings, answers, and subject", () => {
+  it("creates deterministic content IDs, headings, answers, and subject", () => {
     const concepts = buildReviewConcepts(note([
       heading("Force"), paragraph("Force changes motion."),
       heading("Energy"), paragraph("Energy can be transferred."),
     ]), "Physics");
-    expect(concepts.map((c) => c.id)).toEqual(["note-1::0", "note-1::1"]);
+    expect(concepts.map(c=>c.id)).toEqual([stableConceptId("note-1","Force","Force changes motion."),stableConceptId("note-1","Energy","Energy can be transferred.")]);
     expect(concepts.map((c) => c.title)).toEqual(["Force", "Energy"]);
     expect(concepts[0]).toMatchObject({ answer: "Force changes motion.", subjectId: 3, subjectName: "Physics", index: 1, totalInNote: 2 });
   });
@@ -29,7 +30,8 @@ describe("shared review concepts", () => {
     const concepts = buildReviewConcepts(note([heading("Force"), paragraph("motion ".repeat(300).trim())]));
     expect(concepts.length).toBeGreaterThan(1);
     expect(concepts.every((c) => c.answer.length <= 850)).toBe(true);
-    expect(concepts.map((c, index) => c.id === `note-1::${index}`).every(Boolean)).toBe(true);
+    expect(concepts.every(c=>isStableConceptId(c.id))).toBe(true);
+    expect(new Set(concepts.map(c=>c.id)).size).toBe(concepts.length);
   });
 
   it("does not create review concepts from empty notes", () => {

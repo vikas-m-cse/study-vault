@@ -1,4 +1,4 @@
-import { workspaceStorage } from "./services/workspaceScope";
+import { readReviewSchedules, writeReviewSchedule, readRevisionEntries, writeRevisionEntry, type RevisionEntry } from "./services/conceptRecovery";
 import { useEffect, useMemo, useState } from "react";
 import {
   BrainCircuit,
@@ -30,32 +30,9 @@ type ReviewProps = {
   onBackToPlanner?: () => void;
 };
 
-const STORAGE_KEY = "studyvault-review-v2";
-const REVISION_KEY = "studyvault-revision-recap-v1";
-type RevisionEntry = { conceptId: string; noteId: string; noteTitle: string; title: string; subjectName?: string; prompt: string; answer: string; reviewedAt: number; rating: Rating };
-function readRevisionEntries(): RevisionEntry[] {
-  try { const raw = workspaceStorage.getItem(REVISION_KEY); return raw ? JSON.parse(raw) as RevisionEntry[] : []; } catch { return []; }
-}
-function writeRevisionEntries(entries: RevisionEntry[]) {
-  try { workspaceStorage.setItem(REVISION_KEY, JSON.stringify(entries.slice(-100))); } catch { /* recap is supplemental; preserve core review data */ }
-}
 function readReviewState(): Record<string, ReviewState> {
-  try {
-    const raw = workspaceStorage.getItem(STORAGE_KEY);
-    return raw ? JSON.parse(raw) as Record<string, ReviewState> : {};
-  } catch {
-    return {};
-  }
+  try { return readReviewSchedules(); } catch { return {}; }
 }
-
-function writeReviewState(state: Record<string, ReviewState>) {
-  try {
-    workspaceStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  } catch {
-    // Note content remains safe in IndexedDB even if scheduling cannot be saved.
-  }
-}
-
 function formatInterval(ms: number): string {
   const minutes = Math.round(ms / 60000);
   if (minutes < 60) return `${minutes} min`;
@@ -80,6 +57,7 @@ export default function Review({ subjects, focusNoteId, plannedConceptIds, onBac
   const [sessionReviewedIds, setSessionReviewedIds] = useState<string[]>([]);
   const [revisionEntries, setRevisionEntries] = useState<RevisionEntry[]>(() => readRevisionEntries());
   const [revisionActive, setRevisionActive] = useState(false);
+  const [saveIssue,setSaveIssue]=useState("");
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -201,16 +179,16 @@ export default function Review({ subjects, focusNoteId, plannedConceptIds, onBac
     const { outcome, confidence, schedule } = getReviewRatingPlan(rating, currentState, timestamp);
     const next = { ...reviewState, [selected.id]: schedule };
 
+    try { writeReviewSchedule(selected.id,schedule); } catch { setSaveIssue("Could not save review schedule. Your answer is still open; retry after checking local storage."); return; }
+    setSaveIssue("");
     setReviewState(next);
-    writeReviewState(next);
     const recapEntry: RevisionEntry = {
       conceptId: selected.id, noteId: selected.noteId, noteTitle: selected.noteTitle,
       title: selected.title, subjectName: selected.subjectName, prompt: selected.prompt,
       answer: selected.answer, reviewedAt: timestamp, rating,
     };
-    const updatedRevisionEntries = [...readRevisionEntries().filter((entry) => entry.conceptId !== selected.id), recapEntry];
-    writeRevisionEntries(updatedRevisionEntries);
-    setRevisionEntries(updatedRevisionEntries);
+    try { writeRevisionEntry(recapEntry); } catch { /* Recap is supplemental; the schedule is saved. */ }
+    setRevisionEntries(readRevisionEntries());
     recordLearningEvent({
       conceptId: selected.id,
       questionType,
@@ -289,6 +267,7 @@ export default function Review({ subjects, focusNoteId, plannedConceptIds, onBac
         </div>
       </div>
 
+      {saveIssue&&<p role="alert" className="ap-alert">{saveIssue}</p>}
       <section className="review-selection" aria-label="Choose review topics">
         <div className="review-selection-heading">
           <div>

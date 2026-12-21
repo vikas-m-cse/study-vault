@@ -25,6 +25,7 @@ import Progress from "./Progress";
 import DailyTimetable from "./DailyTimetable";
 import AdaptivePlanner from "./AdaptivePlanner";
 import ExamPrep from "./ExamPrep";
+import Knowledge from "./Knowledge";
 import FocusCockpit from "./FocusCockpit";
 import BackupCenter from "./components/BackupCenter";
 import CloudConflictCenter from "./components/CloudConflictCenter";
@@ -295,6 +296,7 @@ function WorkspaceApp({ session }: { session: Session }) {
     }, []);
 
     const [activePage, setActivePage] = useState("Dashboard");
+    const [knowledgeFocus,setKnowledgeFocus]=useState<string|null>(null);
     const [examFocus,setExamFocus]=useState<{subjectId:number;topicId:string}|null>(null);
     const [reviewNoteId, setReviewNoteId] = useState<string | null>(null);
     const [plannedReviewIds, setPlannedReviewIds] = useState<string[] | null>(null);
@@ -302,6 +304,7 @@ function WorkspaceApp({ session }: { session: Session }) {
     const navigate = useCallback((page: string) => {
         if (page === activePage) return;
 
+        if (page !== "Knowledge") setKnowledgeFocus(null);
         if (page !== "Exam Prep") setExamFocus(null);
         if (page !== "Review") { setPlannedReviewIds(null); setReviewNoteId(null); }
         const update = () => setActivePage(page);
@@ -613,6 +616,8 @@ function WorkspaceApp({ session }: { session: Session }) {
                             onOpenExamTopic={(subjectId,topicId)=>{setExamFocus({subjectId,topicId});navigate("Exam Prep");}} />
                     ) : activePage === "Exam Prep" ? (
                         <ExamPrep subjects={subjects} resources={resources} focusSubjectId={examFocus?.subjectId??null} focusTopicId={examFocus?.topicId??null} onOpenNote={(id)=>{setNotesTarget({noteId:id});navigate("Notes");}} onOpenResource={(id)=>{setResourceTargetId(id);navigate("My Resources");}} onOpenPlanner={()=>navigate("Study Planner")}/>
+                    ) : activePage === "Knowledge" ? (
+                        <Knowledge subjects={subjects} focusNoteId={knowledgeFocus} onOpenNote={id=>{setNotesTarget({noteId:id});navigate("Notes");}} onOpenReview={id=>{setPlannedReviewIds(null);setReviewNoteId(id);navigate("Review");}}/>
                     ) : activePage === "Subjects" ? (
                         <Subjects
                             subjects={subjects}
@@ -638,6 +643,7 @@ function WorkspaceApp({ session }: { session: Session }) {
                             subjects={subjects}
                             openNoteId={notesTarget?.noteId}
                             openFolderId={notesTarget?.folderId}
+                            onOpenKnowledge={(noteId)=>{setKnowledgeFocus(noteId);navigate("Knowledge");}}
                             onOpenReview={(noteId) => {
                                 setPlannedReviewIds(null);
                                 setReviewNoteId(noteId);
