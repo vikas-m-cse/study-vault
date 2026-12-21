@@ -1,3 +1,4 @@
+import { workspaceStorage } from "./services/workspaceScope";
 
 import {
     BookOpen,
@@ -31,7 +32,7 @@ type RevisionEntry = {
 
 function getRecentRevisionEntries(): RevisionEntry[] {
     try {
-        const raw = localStorage.getItem("studyvault-revision-recap-v1");
+        const raw = workspaceStorage.getItem("studyvault-revision-recap-v1");
         if (!raw) return [];
         const cutoff = Date.now() - 24 * 60 * 60 * 1000;
         const entries = JSON.parse(raw) as RevisionEntry[];
