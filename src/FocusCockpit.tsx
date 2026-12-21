@@ -1,3 +1,4 @@
+import { workspaceStorage } from "./services/workspaceScope";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { Activity, ArrowDownRight, ArrowRight, BookOpen, Brain, Check, CirclePause, CirclePlay, Coffee, ClipboardCheck, Minimize2, Move, RotateCcw, ShieldCheck, Smartphone, Sparkles, Timer, Waves, X } from "lucide-react";
@@ -15,7 +16,7 @@ const FLOATING_KEY = "studyvault-floating-timer-v1";
 const POSITION_KEY = "studyvault-floating-timer-position-v1";
 type FloatingPosition = { x: number; y: number };
 function readFloatingPosition(): FloatingPosition {
-  try { const saved = localStorage.getItem(POSITION_KEY); if (saved) return JSON.parse(saved) as FloatingPosition; } catch { /* Use the default position. */ }
+  try { const saved = workspaceStorage.getItem(POSITION_KEY); if (saved) return JSON.parse(saved) as FloatingPosition; } catch { /* Use the default position. */ }
   return { x: typeof window === "undefined" ? 24 : Math.max(12, window.innerWidth - 244), y: typeof window === "undefined" ? 120 : Math.max(12, window.innerHeight - 150) };
 }
 const MODES: Record<Mode, { label: string; focus: number; rest: number; note: string }> = {
@@ -25,11 +26,11 @@ const MODES: Record<Mode, { label: string; focus: number; rest: number; note: st
 };
 const freshState = (): Persisted => ({ mode: "steady", state: "idle", endsAt: null, remainingMs: 25 * 60_000, subject: "", topic: "", interruptions: 0, activeElapsedMs: 0, startedAt: null, phase: "focus" });
 function readState(): Persisted {
-  try { const raw = localStorage.getItem(STATE_KEY); if (raw) return { ...freshState(), ...JSON.parse(raw) as Persisted }; } catch { /* Keep safe defaults when storage is unavailable. */ }
+  try { const raw = workspaceStorage.getItem(STATE_KEY); if (raw) return { ...freshState(), ...JSON.parse(raw) as Persisted }; } catch { /* Keep safe defaults when storage is unavailable. */ }
   return freshState();
 }
 function readHistory(): SavedRun[] {
-  try { const raw = localStorage.getItem(HISTORY_KEY); return raw ? JSON.parse(raw) as SavedRun[] : []; } catch { return []; }
+  try { const raw = workspaceStorage.getItem(HISTORY_KEY); return raw ? JSON.parse(raw) as SavedRun[] : []; } catch { return []; }
 }
 function todayKey(date = new Date()) { return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0"); }
 function formatTime(ms: number) {
@@ -53,7 +54,7 @@ export default function FocusCockpit({ subjects, onOpenReview, isActive = true }
   const [selfTest, setSelfTest] = useState("");
   const [reviewWhen, setReviewWhen] = useState("tomorrow");
   const [learningSaved, setLearningSaved] = useState(false);
-  const [floatingOpen, setFloatingOpen] = useState(() => { try { return localStorage.getItem(FLOATING_KEY) !== "false"; } catch { return true; } });
+  const [floatingOpen, setFloatingOpen] = useState(() => { try { return workspaceStorage.getItem(FLOATING_KEY) !== "false"; } catch { return true; } });
   const [floatingPosition, setFloatingPosition] = useState<FloatingPosition>(readFloatingPosition);
   const dragOrigin = useRef<{ pointerX: number; pointerY: number; x: number; y: number } | null>(null);
   const mode = MODES[session.mode] ?? MODES.steady;
@@ -65,15 +66,15 @@ export default function FocusCockpit({ subjects, onOpenReview, isActive = true }
   const todayCompleted = todayRuns.filter(run => run.completed).length;
 
   useEffect(() => {
-    try { localStorage.setItem(STATE_KEY, JSON.stringify(session)); } catch { /* Timer remains usable for this visit. */ }
+    try { workspaceStorage.setItem(STATE_KEY, JSON.stringify(session)); } catch { /* Timer remains usable for this visit. */ }
   }, [session]);
 
   useEffect(() => {
-    try { localStorage.setItem(FLOATING_KEY, String(floatingOpen)); } catch { /* Floating timer still works for this visit. */ }
+    try { workspaceStorage.setItem(FLOATING_KEY, String(floatingOpen)); } catch { /* Floating timer still works for this visit. */ }
   }, [floatingOpen]);
 
   useEffect(() => {
-    try { localStorage.setItem(POSITION_KEY, JSON.stringify(floatingPosition)); } catch { /* Position still works for this visit. */ }
+    try { workspaceStorage.setItem(POSITION_KEY, JSON.stringify(floatingPosition)); } catch { /* Position still works for this visit. */ }
   }, [floatingPosition]);
 
   useEffect(() => {
@@ -111,7 +112,7 @@ export default function FocusCockpit({ subjects, onOpenReview, isActive = true }
         };
         setHistory(previous => {
           const next = [...previous.filter(item => item.id !== run.id), run].slice(-300);
-          try { localStorage.setItem(HISTORY_KEY, JSON.stringify(next)); } catch { /* Session can finish even if history cannot persist. */ }
+          try { workspaceStorage.setItem(HISTORY_KEY, JSON.stringify(next)); } catch { /* Session can finish even if history cannot persist. */ }
           return next;
         });
         setSavedNotice(true);
@@ -145,7 +146,7 @@ export default function FocusCockpit({ subjects, onOpenReview, isActive = true }
       const elapsed = Math.max(0, Math.round(elapsedMs / 1000));
       if (elapsed >= 60) {
         const run: SavedRun = { id: String(session.startedAt), date: todayKey(new Date(session.startedAt)), subject: session.subject || "Unassigned", topic: session.topic.trim() || "Focused study", plannedMinutes: mode.focus, actualSeconds: elapsed, interruptions: session.interruptions, completed: false, endedAt: Date.now() };
-        setHistory(previous => { const next = [...previous.filter(item => item.id !== run.id), run].slice(-300); try { localStorage.setItem(HISTORY_KEY, JSON.stringify(next)); } catch { /* Keep the current UI usable. */ } return next; });
+        setHistory(previous => { const next = [...previous.filter(item => item.id !== run.id), run].slice(-300); try { workspaceStorage.setItem(HISTORY_KEY, JSON.stringify(next)); } catch { /* Keep the current UI usable. */ } return next; });
       }
     }
     setSession(previous => ({ ...previous, state: "idle", endsAt: null, remainingMs: MODES[previous.mode].focus * 60_000, startedAt: null, interruptions: 0, activeElapsedMs: 0, phase: "focus" }));
