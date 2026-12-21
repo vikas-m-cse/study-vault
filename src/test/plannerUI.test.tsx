@@ -22,12 +22,12 @@ describe("adaptive planner workflows",()=>{
         const {props}=setup();
         render(<AdaptivePlanner {...props}/>);
         await screen.findByText("Today's sessions");
-        fireEvent.click(screen.getByRole("button",{name:"Exam goal",exact:true}));
+        fireEvent.click(screen.getByRole("button",{name:"Exam goal"}));
         fireEvent.change(screen.getByLabelText("Exam or deadline"),{target:{value:"Mechanics final"}});
         fireEvent.change(screen.getByLabelText("Estimated work (minutes)"),{target:{value:"180"}});
         fireEvent.click(screen.getByRole("button",{name:"Save exam goal"}));
         expect(loadPlannerState().goals[0]).toMatchObject({title:"Mechanics final",subjectId:1,targetMinutes:180});
-        fireEvent.click(screen.getAllByRole("button",{name:"Log study",exact:true})[0]);
+        fireEvent.click(screen.getAllByRole("button",{name:"Log study"})[0]);
         fireEvent.change(screen.getByLabelText(/Minutes studied for Mechanics final/),{target:{value:"20"}});
         fireEvent.click(screen.getByRole("button",{name:"Record study"}));
         expect(loadPlannerState().logs[0]).toMatchObject({title:"Mechanics final",minutes:20});

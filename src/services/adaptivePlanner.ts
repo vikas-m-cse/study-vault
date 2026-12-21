@@ -217,7 +217,7 @@ export function buildStudyPlan(input: PlannerInputs): StudyPlan {
         const sharedAvailable = Math.max(0,rawCapacity(today,goal.examDate)-todayRecorded-reviewReserved);
         const individualAvailable = Math.max(0,goalCapacity(goal,today)-(deferred.has(`${today}:${goal.id}`)?0:todayRecorded));
         return {goal,logged,remaining:initial,planned:initial-future,outsidePreview:future,deadlineReached:goal.examDate<=today,
-            capacityShortfall:initial===0?0:goal.examDate<=today?initial:Math.max(0,initial-individualAvailable,cumulative-sharedAvailable),practiceScore:observed(goal)};
+            capacityShortfall:initial===0?0:goal.examDate<=today?initial:Math.max(0,initial-individualAvailable,cumulative-sharedAvailable,goal.examDate<=addDays(today,settings.horizon)?future:0),practiceScore:observed(goal)};
     });
     const priorTargets=state.targets.filter(target=>target.date<today && target.date>=addDays(today,-7));
     const missedTargetMinutes=sum(priorTargets.flatMap(target=>target.goals.map(goal=>Math.max(0,goal.minutes-sum(actualLogs.filter(log=>log.date===target.date && log.goalId===goal.goalId).map(log=>log.minutes))))));
