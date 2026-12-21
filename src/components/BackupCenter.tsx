@@ -27,7 +27,7 @@ export default function BackupCenter({ onClose }: Props) {
 
   const restore = async (file?: File) => {
     if (!file) return;
-    const confirmed = window.confirm("Restore this backup? It will replace the StudyVault data currently stored in this browser. Export a backup of the current data first if you may need it.");
+    const confirmed = window.confirm("Restore this backup? It will replace the StudyVault data currently stored for this signed-in account on this device. Export a backup of the current data first if you may need it.");
     if (!confirmed) {
       if (fileRef.current) fileRef.current.value = "";
       return;
@@ -54,13 +54,13 @@ export default function BackupCenter({ onClose }: Props) {
           <div><span>YOUR DATA, YOUR CONTROL</span><h2 id="sv-backup-title">Backup & restore</h2></div>
           <button type="button" className="sv-backup-close" onClick={onClose} disabled={!!busy} aria-label="Close backup window"><X size={18} /></button>
         </header>
-        <p className="sv-backup-intro">Your StudyVault library is stored on this device. Export a backup before switching browsers or devices, clearing site data, or making major changes.</p>
+        <p className="sv-backup-intro">Your StudyVault library is stored in this account’s private local workspace. Export a backup before switching browsers or devices, clearing site data, or making major changes.</p>
         <div className="sv-backup-actions">
           <button type="button" className="sv-backup-action" onClick={exportBackup} disabled={!!busy}>
             <span><Download size={18} /></span><strong>{busy === "export" ? "Creating backup…" : "Export full backup"}</strong><small>Notes, folders, subjects, resources, attachments and StudyVault settings.</small>
           </button>
           <button type="button" className="sv-backup-action" onClick={chooseRestore} disabled={!!busy}>
-            <span><Upload size={18} /></span><strong>{busy === "restore" ? "Restoring backup…" : "Restore from file"}</strong><small>Replaces current StudyVault data. Confirmation is required.</small>
+            <span><Upload size={18} /></span><strong>{busy === "restore" ? "Restoring backup…" : "Restore from file"}</strong><small>Replaces only this account’s local StudyVault data. Confirmation is required.</small>
           </button>
         </div>
         <input ref={fileRef} className="sv-backup-file-input" type="file" accept=".json,application/json" onChange={(event) => void restore(event.target.files?.[0])} />
