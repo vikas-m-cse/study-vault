@@ -4,7 +4,8 @@ import {
   Gauge, NotebookPen, RefreshCw, Sparkles, Target,
 } from "lucide-react";
 import { getAllNotes } from "./services/noteStorage";
-import type { Note, TipTapNode } from "./types/note";
+import type { Note } from "./types/note";
+import { buildReviewConcepts, isReviewDue } from "./services/reviewSession";
 import type { Subject } from "./Subjects";
 import {
   getLearningEvents, getMastery, masteryPercent,
@@ -36,83 +37,6 @@ function plainText(note: Note): string {
   return note.plainText?.trim() ?? "";
 }
 
-type ReviewBlock = { kind: "heading" | "text"; text: string };
-
-function getNodeText(node: TipTapNode): string {
-  if (typeof node.text === "string") return node.text;
-  return (node.content ?? []).map(getNodeText).join(" ").replace(/\s+/g, " ").trim();
-}
-
-function collectBlocks(nodes: TipTapNode[], blocks: ReviewBlock[] = []): ReviewBlock[] {
-  for (const node of nodes) {
-    if (node.type === "heading") {
-      const text = getNodeText(node);
-      if (text) blocks.push({ kind: "heading", text });
-      continue;
-    }
-    if (["paragraph", "list_item", "blockquote", "codeBlock"].includes(node.type)) {
-      const text = getNodeText(node);
-      if (text) blocks.push({ kind: "text", text });
-      continue;
-    }
-    if (node.content) collectBlocks(node.content, blocks);
-  }
-  return blocks;
-}
-
-function splitLongText(text: string, maxChars = 850): string[] {
-  if (text.length <= maxChars) return [text];
-  const sentences = text.split(/(?<=[.!?])\s+/).filter(Boolean);
-  const chunks: string[] = [];
-  let current = "";
-  for (const sentence of sentences) {
-    if (current && current.length + sentence.length + 1 > maxChars) {
-      chunks.push(current.trim());
-      current = sentence;
-    } else {
-      current = current ? `${current} ${sentence}` : sentence;
-    }
-  }
-  if (current.trim()) chunks.push(current.trim());
-  return chunks;
-}
-
-function noteConceptIds(note: Note): string[] {
-  // Mirrors Review's concept splitting and ID order so coverage is real, not estimated.
-  const blocks = collectBlocks(note.content.content);
-  const ids: string[] = [];
-  if (blocks.some((block) => block.kind === "heading")) {
-    let currentBlocks: string[] = [];
-    const flush = () => {
-      if (!currentBlocks.length) return;
-      const chunks = splitLongText(currentBlocks.join("\n\n"));
-      chunks.forEach(() => ids.push(`${note.id}::${ids.length}`));
-      currentBlocks = [];
-    };
-    for (const block of blocks) {
-      if (block.kind === "heading") flush();
-      else currentBlocks.push(block.text);
-    }
-    flush();
-  } else {
-    const paragraphs = blocks.map((block) => block.text);
-    const chunks: string[] = [];
-    let current = "";
-    for (const paragraph of paragraphs) {
-      if (current && current.length + paragraph.length + 2 > 850) {
-        chunks.push(current.trim());
-        current = paragraph;
-      } else {
-        current = current ? `${current}\n\n${paragraph}` : paragraph;
-      }
-    }
-    if (current.trim()) chunks.push(current.trim());
-    if (!chunks.length && plainText(note)) chunks.push(...splitLongText(plainText(note)));
-    chunks.forEach((_, index) => ids.push(`${note.id}::${index}`));
-  }
-  return ids;
-}
-
 function percent(value: number, total: number): number {
   return total > 0 ? Math.round((value / total) * 100) : 0;
 }
@@ -120,7 +44,7 @@ function percent(value: number, total: number): number {
 function ProgressRing({ value }: { value: number }) {
   const safe = Math.max(0, Math.min(100, value));
   return (
-    <div className="progress-ring" style={{ "--progress-value": safe } as CSSProperties} role="img" aria-label={`${safe}% of notes reviewed`}>
+    <div className="progress-ring" style={{ "--progress-value": safe } as CSSProperties} role="img" aria-label={`${safe}% of concepts reviewed`}>
       <div className="progress-ring-inner">
         <strong>{safe}%</strong>
         <span>reviewed</span>
@@ -165,14 +89,13 @@ export default function Progress({ subjects, onOpenReview }: ProgressProps) {
     };
   }, []);
 
-  const concepts = useMemo(() => notes.flatMap((note) => noteConceptIds(note).map((id) => ({ id, note }))), [notes]);
+  const concepts = useMemo(() => notes.flatMap((note) => buildReviewConcepts(note).map(({ id }) => ({ id, note }))), [notes]);
   const reviewedIds = useMemo(() => new Set(concepts.filter(({ id }) => Boolean(reviewState[id]?.lastReviewedAt)).map(({ id }) => id)), [concepts, reviewState]);
   const reviewedCount = reviewedIds.size;
   const totalConcepts = concepts.length;
   const reviewPercent = percent(reviewedCount, totalConcepts);
   const dueCount = concepts.filter(({ id }) => {
-    const state = reviewState[id];
-    return !state?.lastReviewedAt || (state.nextReviewAt ?? 0) <= now;
+    return isReviewDue(reviewState[id], now);
   }).length;
   const totalAttempts = Object.values(reviewState).reduce((sum, item) => sum + (item.attempts ?? 0), 0);
   const notesWithContent = notes.filter((note) => plainText(note).length > 0).length;
@@ -248,9 +171,9 @@ export default function Progress({ subjects, onOpenReview }: ProgressProps) {
         </article>
         <article className="progress-card progress-metric">
           <span className="progress-metric-icon"><Target size={18} /></span>
-          <span className="progress-metric-label">Mastered concepts</span>
+          <span className="progress-metric-label">Well-practised concepts</span>
           <strong>{masteredConcepts}<small> / {totalConcepts}</small></strong>
-          <p>At least 70% recorded mastery score</p>
+          <p>At least 70% on the heuristic practice score</p>
         </article>
         <article className="progress-card progress-metric">
           <span className="progress-metric-icon"><Flame size={18} /></span>
