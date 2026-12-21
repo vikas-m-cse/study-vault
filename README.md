@@ -21,8 +21,9 @@ StudyVault is being designed from learning-science evidence rather than from a g
 - TypeScript
 - Vite
 - TipTap
-- IndexedDB
-- Lucide React
+- IndexedDB and localStorage
+- Supabase Auth, database and storage
+- Lucide React and Motion
 - Vitest + Testing Library
 
 ## Current workspace
@@ -33,6 +34,14 @@ StudyVault is being designed from learning-science evidence rather than from a g
 - Notes
 - Favourites
 - **Review — active recall + spaced review**
+- Progress and learning feedback
+- Timetable
+- Focus Cockpit and quick-access toolbar
+- Local backup/restore and account-backed cloud persistence
+
+## Product research and roadmap
+
+See [the research-led product and engineering roadmap](docs/product-research-roadmap.md) for evidence, product benchmarks, priorities, known risks and acceptance criteria.
 
 ## Research direction
 
@@ -58,6 +67,8 @@ Install dependencies:
 ```bash
 npm install
 ```
+
+Configure Supabase using a copy of `.env.example` named `.env.local`. The current app requires an authenticated Supabase session to open its local workspace; fully offline launch and account-scoped storage remain roadmap items.
 
 Run locally:
 
