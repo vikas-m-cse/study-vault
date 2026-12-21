@@ -43,6 +43,7 @@ export default function Documents({resources,subjects,focus,onOpenNote,onOpenExa
     function openHit(hit:PageHit){
         const index=indexes.find(i=>i.id===hit.resourceId),page=index?.pages.find(p=>p.page===hit.page);
         if(!page)return;
+        if(page.method==="ocr"){open({resourceId:hit.resourceId,page:hit.page});return;}
         try{open({resourceId:hit.resourceId,page:hit.page,source:makeSource(hit.resourceId,hit.fileHash,hit.title,hit.page,makeTextAnchor(page.text,hit.start,hit.end))});}
         catch{open({resourceId:hit.resourceId,page:hit.page});}
     }
@@ -51,10 +52,10 @@ export default function Documents({resources,subjects,focus,onOpenNote,onOpenExa
     return <main className="doc-page">
         <header className="doc-header"><div><h1>Documents</h1><p>Read your PDFs, annotate passages, and find the exact source behind your notes.</p></div><button className="doc-button" onClick={onOpenResources}>Manage resources <ArrowRight size={16}/></button></header>
         <div className="doc-library-toolbar"><label>Subject<select aria-label="Filter documents by subject" value={subject} onChange={e=>setSubject(e.target.value)}><option value="">All subjects</option>{subjects.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label><label>Find document<input value={filter} onChange={e=>setFilter(e.target.value)} placeholder="Document title"/></label></div>
-        <section className="doc-panel"><div className="doc-row"><h2>Search within PDFs</h2><span className="doc-muted">{checked?indexes.length+" verified indexed documents":"Verifying cached indexes…"}</span></div><p className="doc-muted">Search an exact phrase across indexed local PDFs. Open a document's Search tab to build its index.</p>
+        <section className="doc-panel"><div className="doc-row"><h2>Search within PDFs</h2><span className="doc-muted">{checked?indexes.length+" verified indexed documents":"Verifying cached indexes…"}</span></div><p className="doc-muted">Search an exact phrase across indexed local PDFs, including machine-read scans. Open a document's Search tab to build its index.</p>
             <form className="doc-search-form" onSubmit={e=>{e.preventDefault();setSearched(query);}}><input aria-label="Search across PDFs" value={query} onChange={e=>setQuery(e.target.value)} maxLength={200} placeholder="Search your course material…" required/><button className="doc-primary" type="submit" disabled={!checked}><Search size={16}/> Search</button></form>
             {issue&&<p className="doc-alert" role="alert">{issue}</p>}
-            {searched&&<><p className="doc-muted">{hits.length}{hits.length===100?"+":""} matching pages in this scope</p>{hits.map(hit=><button className="doc-hit" type="button" key={hit.resourceId+":"+hit.page} onClick={()=>openHit(hit)}><strong>{hit.title} · Page {hit.page}</strong><span>{hit.excerpt}</span></button>)}</>}
+            {searched&&<><p className="doc-muted">{hits.length}{hits.length===100?"+":""} matching pages in this scope</p>{hits.map(hit=><button className="doc-hit" type="button" key={hit.resourceId+":"+hit.page} onClick={()=>openHit(hit)}><strong>{hit.title} · Page {hit.page}{hit.method==="ocr"?" · OCR preview":""}</strong><span>{hit.excerpt}</span></button>)}</>}
         </section>
         <div className="doc-row"><h2>PDF library</h2><span className="doc-muted">{visible.length} documents</span></div>
         {!visible.length&&<section className="doc-panel doc-empty"><BookOpen size={28}/><h3>{pdfs.length?"No matching documents":"No PDFs yet"}</h3><p>Upload course PDFs in My Resources to start reading.</p><button className="doc-primary" type="button" onClick={onOpenResources}>Open My Resources</button></section>}

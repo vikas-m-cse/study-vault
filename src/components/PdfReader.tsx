@@ -7,6 +7,7 @@ import { hashPdfFile, makeSource, makeTextAnchor, newAnnotation, resolveAnchor, 
 import { annotationsFor, clearPdfIndex, loadAnnotations, putAnnotation, readPdfIndex, removeAnnotation, saveAnnotations, writePdfIndex, type AnnotationState } from "../services/documentStorage";
 import { beginPdfLoad, indexDocument, rectsForTextAnchor, renderPdfPage, selectionOnPdf, type PdfDocument, type RenderedPdfPage } from "../services/pdfRuntime";
 import { downloadResourceAttachment } from "../services/attachmentSync";
+import { pendingScanPages } from "../services/ocrCore";
 import PassageStudyActions from "./PassageStudyActions";
 import "../document.css";
 
@@ -56,7 +57,7 @@ function ReaderWorkspace({doc,fileHash,resource,subjects,focus,onIndexChanged,on
     const [annotations,setAnnotations]=useState(initial.state);
     const [index,setIndex]=useState<PdfIndex|null>(null);
     const [indexIssue,setIndexIssue]=useState("");
-    const [indexProgress,setIndexProgress]=useState<{done:number;total:number}|null>(null);
+    const [indexProgress,setIndexProgress]=useState<{done:number;total:number;status?:string}|null>(null);
     const abortIndex=useRef<AbortController|null>(null);
     const [query,setQuery]=useState("");
     const [searched,setSearched]=useState("");
@@ -67,6 +68,8 @@ function ReaderWorkspace({doc,fileHash,resource,subjects,focus,onIndexChanged,on
     const stale=annotations.annotations.filter(a=>a.resourceId===resource.id&&a.fileHash!==fileHash).length;
     const resolvedReference=useMemo(()=>current&&reference?.page===page&&reference.fileHash===fileHash?resolveAnchor(current.model.text,reference.anchor):null,[current,reference,page,fileHash]);
     const selected=selection?.page===page?selection:null;
+    const scannedPage=index?.pages.find(p=>p.page===page&&p.method==="ocr");
+    const remainingScans=index?pendingScanPages(index).length:0;
     const hits=useMemo(()=>index?searchPdfIndex(index,resource.title,searched):[],[index,resource.title,searched]);
     useEffect(()=>{
         const host=canvasHost.current;if(!host)return;
@@ -122,6 +125,7 @@ function ReaderWorkspace({doc,fileHash,resource,subjects,focus,onIndexChanged,on
     }
     async function buildIndex(){
         if(abortIndex.current)return;
+        if(index?.pages.some(p=>p.method==="ocr")&&!window.confirm("Rebuilding removes prior machine-read OCR text. Continue?"))return;
         const abort=new AbortController();abortIndex.current=abort;setIndexIssue("");setIndexProgress({done:0,total:Math.min(doc.numPages,1000)});
         try{
             const result=await indexDocument(doc,resource.id,fileHash,abort.signal,(done,total)=>{if(!abort.signal.aborted)setIndexProgress({done,total});});
@@ -131,10 +135,22 @@ function ReaderWorkspace({doc,fileHash,resource,subjects,focus,onIndexChanged,on
         }catch(e){if(!abort.signal.aborted)setIndexIssue(message(e,"Index could not be built."));}
         finally{if(abortIndex.current===abort){abortIndex.current=null;setIndexProgress(null);}}
     }
+    async function scanPages(){
+        if(!index||abortIndex.current||!remainingScans)return;
+        const base=index,abort=new AbortController();abortIndex.current=abort;setIndexIssue("");setIndexProgress({done:0,total:Math.min(remainingScans,25),status:"Preparing local OCR"});
+        try{
+            const {scanPdfPages}=await import("../services/ocrRuntime");
+            const result=await scanPdfPages(doc,base,abort.signal,(done,total,status)=>{if(!abort.signal.aborted)setIndexProgress({done,total,status});});
+            abort.signal.throwIfAborted();await writePdfIndex(result);
+            if(!abort.signal.aborted){setIndex(result);onIndexChanged();}
+        }catch(e){if(!abort.signal.aborted)setIndexIssue(message(e,"Local OCR could not finish. Previous index is unchanged."));}
+        finally{if(abortIndex.current===abort){abortIndex.current=null;setIndexProgress(null);}}
+    }
     async function resetIndex(){try{await clearPdfIndex(resource.id);setIndex(null);setSearched("");onIndexChanged();}catch(e){setIndexIssue(message(e,"Index could not be cleared."));}}
     function chooseHit(hit:typeof hits[number]){
         const extracted=index?.pages.find(p=>p.page===hit.page);
         if(!extracted)return;
+        if(extracted.method==="ocr"){goTo(hit.page);setShowTranscript(true);return;}
         try{goTo(hit.page,makeSource(resource.id,fileHash,resource.title,hit.page,makeTextAnchor(extracted.text,hit.start,hit.end)));}catch{goTo(hit.page);}
     }
     return <section className="doc-reader">
@@ -149,12 +165,13 @@ function ReaderWorkspace({doc,fileHash,resource,subjects,focus,onIndexChanged,on
                 {current&&!current.model.text.trim()&&<p className="doc-alert">No extractable text on this page. You can still bookmark it; image-only pages need OCR (not included).</p>}
                 {current?.model.truncated&&<p className="doc-alert">Some page text exceeds the extraction limit.</p>}
                 {reference?.page===page&&current&&<div className="doc-reference"><strong>Referenced source · page {page}</strong><blockquote>{reference.anchor.exact}</blockquote>{!resolvedReference&&<p className="doc-alert">The saved quotation could not be uniquely located in this extraction.</p>}</div>}
+                {scannedPage&&<div className="doc-transcript-wrap"><h3>Machine-read page preview</h3><p className="doc-muted">English OCR · engine score {scannedPage.ocrConfidence}% (not calibrated accuracy). Check against the scanned image. Not eligible for source-linked highlights or AI evidence.</p><div className="doc-transcript" tabIndex={0} aria-label="Machine-read page preview">{scannedPage.text||"No text recognized."}</div></div>}
                 {current&&(showTranscript||!current.visualSelection)&&current.model.text.trim()&&<div className="doc-transcript-wrap" onMouseUp={()=>{if(window.getSelection()?.toString().trim())capture();}}><h3>Selectable page transcript</h3><Transcript text={current.model.text} highlights={currentAnnotations} reference={resolvedReference} container={transcriptHost}/></div>}
             </div>
             <aside className="doc-side"><nav className="doc-tabs" aria-label="Document tools">{(["Annotations","Search","Passage"] as const).map(t=><button type="button" key={t} aria-pressed={side===t} className={side===t?"active":""} onClick={()=>setSide(t)}>{t}</button>)}</nav>
                 {side==="Annotations"&&<><div className="doc-row"><h3>Saved annotations</h3><span className="doc-muted">{all.length}</span></div>{all.length===0&&<p className="doc-empty">Select text to highlight it, or bookmark a page.</p>}{all.map(a=><AnnotationCard key={a.id} annotation={a} onOpen={()=>goTo(a.page,sourceFromAnnotation(a))} onUpdate={value=>persist(s=>putAnnotation(s,value))} onRemove={()=>{if(window.confirm("Remove this annotation? The PDF remains unchanged."))persist(s=>removeAnnotation(s,a.id));}} onUse={source=>{goTo(source.page,source);setStudySource(source);setSide("Passage");}}/>)}</>}
-                {side==="Search"&&<><h3>Find in document</h3><p className="doc-muted">Extract searchable page text from this exact file. No external service receives it.</p>{index?<p className="doc-success">{index.pages.length}/{index.pageCount} pages indexed · {index.complete?"complete":"partial"}</p>:<p className="doc-muted">Not indexed yet.</p>}{indexProgress?<><progress value={indexProgress.done} max={indexProgress.total}/><p role="status" className="doc-muted">Indexing {indexProgress.done}/{indexProgress.total}</p><button type="button" className="doc-button" onClick={()=>abortIndex.current?.abort()}>Cancel indexing</button></>:<div className="doc-actions"><button className="doc-primary" type="button" onClick={()=>void buildIndex()}>{index?"Rebuild index":"Index all pages"}</button>{index&&<button className="doc-button" type="button" onClick={()=>void resetIndex()}>Clear index</button>}</div>}{indexIssue&&<p className="doc-alert" role="alert">{indexIssue}</p>}{index?.issues.map((i,n)=><p key={n} className="doc-muted">{i}</p>)}
-                {index&&<><form className="doc-search-form" onSubmit={e=>{e.preventDefault();setSearched(query);}}><input aria-label="Search in PDF" value={query} maxLength={200} onChange={e=>setQuery(e.target.value)} placeholder="Exact phrase…"/><button type="submit" className="doc-button"><Search size={15}/> Find</button></form>{searched&&<p className="doc-muted">{hits.length} matching pages</p>}{hits.map(hit=><button type="button" className="doc-hit" key={hit.page} onClick={()=>chooseHit(hit)}><strong>Page {hit.page} · {hit.count} match{hit.count===1?"":"es"}</strong><span>{hit.excerpt}</span></button>)}</>}
+                {side==="Search"&&<><h3>Find in document</h3><p className="doc-muted">Extract searchable page text from this exact file. No external service receives it.</p>{index?<p className="doc-success">{index.pages.length}/{index.pageCount} pages indexed · {index.complete?"complete":"partial"}</p>:<p className="doc-muted">Not indexed yet.</p>}{indexProgress?<><progress value={indexProgress.done} max={indexProgress.total}/><p role="status" className="doc-muted">{indexProgress.status??"Indexing"} · {indexProgress.done}/{indexProgress.total}</p><button type="button" className="doc-button" onClick={()=>abortIndex.current?.abort()}>Cancel processing</button></>:<div className="doc-actions"><button className="doc-primary" type="button" onClick={()=>void buildIndex()}>{index?"Rebuild index":"Index all pages"}</button>{index&&<button className="doc-button" type="button" onClick={()=>void resetIndex()}>Clear index</button>}</div>}{index&&remainingScans>0&&!indexProgress&&<div className="doc-form"><p className="doc-muted">{remainingScans} pages without selectable text. Recognize up to 25 English pages per pass on this device. The model may need to download once.</p><button type="button" className="doc-primary" onClick={()=>void scanPages()}>OCR next {Math.min(remainingScans,25)} scan pages</button></div>}{indexIssue&&<p className="doc-alert" role="alert">{indexIssue}</p>}{index?.issues.map((i,n)=><p key={n} className="doc-muted">{i}</p>)}
+                {index&&<><form className="doc-search-form" onSubmit={e=>{e.preventDefault();setSearched(query);}}><input aria-label="Search in PDF" value={query} maxLength={200} onChange={e=>setQuery(e.target.value)} placeholder="Exact phrase…"/><button type="submit" className="doc-button"><Search size={15}/> Find</button></form>{searched&&<p className="doc-muted">{hits.length} matching pages</p>}{hits.map(hit=><button type="button" className="doc-hit" key={hit.page} onClick={()=>chooseHit(hit)}><strong>Page {hit.page}{hit.method==="ocr"?" · OCR preview":""} · {hit.count} match{hit.count===1?"":"es"}</strong><span>{hit.excerpt}</span></button>)}</>}
                 </>}
                 {side==="Passage"&&<>{selected?<div className="doc-selected"><div className="doc-row"><h3>Selected passage</h3><button className="doc-icon" type="button" aria-label="Clear selection" onClick={()=>{setSelection(null);setStudySource(null);}}><X size={15}/></button></div><blockquote>{selected.anchor.exact}</blockquote><div className="doc-form"><label>Highlight color<select value={color} onChange={e=>setColor(e.target.value as HighlightColor)}>{colors.map(c=><option key={c}>{c}</option>)}</select></label><label>Comment (optional)<textarea rows={3} maxLength={4000} value={comment} onChange={e=>setComment(e.target.value)}/></label><button className="doc-primary" type="button" disabled={Boolean(initial.issue)} onClick={saveHighlight}><Highlighter size={15}/> Save highlight</button>{!selected.rects.length&&<p className="doc-muted">Highlight will appear in the transcript; visual geometry is unavailable.</p>}</div></div>:!studySource&&<p className="doc-empty">Capture a selection or choose Use passage on a saved highlight.</p>}
                 {studySource&&<PassageStudyActions key={studySource.page+":"+studySource.anchor.start+":"+studySource.anchor.end} source={studySource} resource={resource} subjects={subjects} onOpenNote={onOpenNote} onOpenExam={onOpenExam}/>}</>}

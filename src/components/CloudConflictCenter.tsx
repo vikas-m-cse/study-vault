@@ -12,10 +12,10 @@ function downloadVersion(item: PendingSync) {
 }
 
 export default function CloudConflictCenter({ onClose }: { onClose: () => void }) {
-    const [conflicts, setConflicts] = useState(getCloudConflicts);
+    const [conflicts, setConflicts] = useState(()=>{try{return getCloudConflicts();}catch{return [];}});
     const [busy, setBusy] = useState(false);
     const [message, setMessage] = useState("");
-    const refresh = () => setConflicts(getCloudConflicts());
+    const refresh = () => {try{setConflicts(getCloudConflicts());}catch(e){setConflicts([]);setMessage(e instanceof Error?e.message:"Could not verify sync queue.");}};
     async function keepLocal(item: PendingSync) {
         if (!window.confirm("Replace the reviewed cloud version with the current local version? Export the cloud metadata first if you want to retain a copy. A newer cloud edit will be detected again.")) return;
         setBusy(true);

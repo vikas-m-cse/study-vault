@@ -34,6 +34,8 @@ export async function indexDocument(doc:PdfDocument,id:string,fileHash:string,si
         await new Promise<void>(resolve=>setTimeout(resolve,0));
     }
     signal.throwIfAborted();
+    const blank=pages.filter(p=>!p.text.trim()).length;
+    if(blank)issues.push(blank+" pages have no selectable text. Use local OCR for scans.");
     if(doc.numPages>MAX_INDEX_PAGES)issues.push("Only the first "+MAX_INDEX_PAGES+" pages can be indexed.");
     return {schema:1,id,fileHash,pageCount:doc.numPages,pages,complete:pages.length===doc.numPages&&issues.length===0,indexedAt:Date.now(),issues};
 }

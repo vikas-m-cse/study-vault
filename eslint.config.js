@@ -6,7 +6,7 @@ import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
-  globalIgnores(['dist', 'public/pdf-assets/**']),
+  globalIgnores(['dist', 'public/pdf-assets/**', 'public/ocr-assets/**']),
   {
     files: ['**/*.{ts,tsx}'],
     extends: [

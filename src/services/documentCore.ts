@@ -29,7 +29,7 @@ export function isPdfAnnotation(v:unknown):v is PdfAnnotation{
 }
 export function assertPdfIndex(v:unknown):asserts v is PdfIndex{
     if(!record(v)||v.schema!==1||!text(v.id,180,1)||!validPdfHash(v.fileHash)||!int(v.pageCount,1)||!int(v.indexedAt,1)||!Array.isArray(v.issues)||v.issues.length>1002||!v.issues.every(s=>text(s,300,1))||typeof v.complete!=="boolean"||
-        !Array.isArray(v.pages)||v.pages.length>MAX_INDEX_PAGES||!v.pages.every(p=>record(p)&&int(p.page,1,Number(v.pageCount))&&text(p.text,MAX_PAGE_TEXT)&&typeof p.truncated==="boolean")||
+        !Array.isArray(v.pages)||v.pages.length>MAX_INDEX_PAGES||!v.pages.every(p=>record(p)&&int(p.page,1,Number(v.pageCount))&&text(p.text,MAX_PAGE_TEXT)&&typeof p.truncated==="boolean"&&(p.method===undefined?p.ocrConfidence===undefined:p.method==="ocr"&&number(p.ocrConfidence,0,100)))||
         v.pages.some((p,i)=>p.page!==i+1)||v.pages.reduce((sum,p)=>sum+p.text.length,0)>MAX_INDEX_TEXT||
         (v.complete&&(v.pages.length!==v.pageCount||v.pages.some(p=>p.truncated)||v.issues.length>0)))throw new Error("Saved PDF index is invalid.");
 }
@@ -81,7 +81,7 @@ export function newAnnotation(source:{resourceId:string;fileHash:string;title:st
     if(!isPdfAnnotation(annotation))throw new Error("Invalid annotation or selection.");
     return annotation;
 }
-export type PageHit={resourceId:string;fileHash:string;title:string;page:number;count:number;excerpt:string;start:number;end:number};
+export type PageHit={resourceId:string;fileHash:string;title:string;page:number;count:number;excerpt:string;start:number;end:number;method?:"ocr"};
 const compact=(value:string)=>value.replace(/\s+/g," ").trim();
 /** Exact case-insensitive phrase search with a literal multi-word query; never fabricated excerpts. */
 export function searchPdfIndex(index:PdfIndex,title:string,query:string,maxResults=100):PageHit[]{
@@ -97,7 +97,7 @@ export function searchPdfIndex(index:PdfIndex,title:string,query:string,maxResul
         let at=normalized.indexOf(phrase);if(at===-1)continue;const start=offsets[at],last=offsets[at+phrase.length-1],end=last+String.fromCodePoint(page.text.codePointAt(last)!).length;
         let count=0;while(at!==-1){count++;at=normalized.indexOf(phrase,at+phrase.length);}
         const from=Math.max(0,start-65),to=Math.min(page.text.length,end+120);
-        result.push({resourceId:index.id,fileHash:index.fileHash,title,page:page.page,count,start,end,excerpt:(from?"…":"")+compact(page.text.slice(from,to))+(to<page.text.length?"…":"")});
+        result.push({resourceId:index.id,fileHash:index.fileHash,title,page:page.page,count,start,end,...(page.method==="ocr"?{method:"ocr" as const}:{}),excerpt:(from?"…":"")+compact(page.text.slice(from,to))+(to<page.text.length?"…":"")});
         if(result.length>=maxResults)break;
     }
     return result;

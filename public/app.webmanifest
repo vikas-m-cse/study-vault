@@ -1,0 +1,19 @@
+{
+  "id": "/",
+  "name": "StudyVault",
+  "short_name": "StudyVault",
+  "description": "Your local-first study workspace",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0c1018",
+  "theme_color": "#131a28",
+  "icons": [
+    {
+      "src": "/studyvault-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

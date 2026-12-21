@@ -25,28 +25,29 @@ export type PendingSync = {
 
 let flushInProgress = false;
 
+export const SYNC_QUEUE_EVENT="studyvault:sync-queue-updated";
+const invalidQueue=()=>new Error("The sync queue could not be verified. Your original queue is preserved; export your workspace before attempting recovery.");
 function readQueue(): PendingSync[] {
-    try {
-        const raw = workspaceStorage.getItem(RETRY_QUEUE_KEY);
-        if (!raw) return [];
-        const parsed: unknown = JSON.parse(raw);
-        if (!Array.isArray(parsed)) return [];
-        return parsed.filter((item): item is PendingSync =>
-            Boolean(item) && typeof item === "object" &&
-            typeof item.userId === "string" &&
-            typeof item.collection === "string" &&
-            typeof item.recordId === "string" &&
-            typeof item.deleted === "boolean" &&
-            typeof item.queuedAt === "string" && typeof item.operationId === "string"
-        ).map(item => ({ ...item, expectedRevision: Number.isSafeInteger(item.expectedRevision) && item.expectedRevision >= 0 ? item.expectedRevision : 0 }));
-    } catch {
-        return [];
-    }
+    const raw=workspaceStorage.getItem(RETRY_QUEUE_KEY);
+    if(raw===null)return [];
+    let parsed:unknown;
+    try{parsed=JSON.parse(raw);}catch{throw invalidQueue();}
+    if(!Array.isArray(parsed)||!parsed.every(item=>Boolean(item)&&typeof item==="object"&&
+        item.userId===getWorkspaceAccountId()&&typeof item.userId==="string"&&
+        ["subjects","resources","notes","folders","timetable","timetable_completions"].includes(item.collection)&&
+        typeof item.recordId==="string"&&item.recordId.trim().length>0&&typeof item.deleted==="boolean"&&
+        typeof item.queuedAt==="string"&&typeof item.operationId==="string"&&item.operationId.length>0&&
+        (item.expectedRevision===undefined||(Number.isSafeInteger(item.expectedRevision)&&item.expectedRevision>=0))&&
+        (item.conflict===undefined||(item.conflict&&typeof item.conflict==="object"&&"remote" in item.conflict&&
+            (item.conflict.remote===null||(item.conflict.remote&&item.conflict.remote.collection===item.collection&&item.conflict.remote.record_id===item.recordId&&Number.isSafeInteger(item.conflict.remote.revision)&&item.conflict.remote.revision>0))))))throw invalidQueue();
+    if(new Set(parsed.map(item=>JSON.stringify([item.collection,item.recordId]))).size!==parsed.length)throw invalidQueue();
+    return parsed.map(item=>({...item,expectedRevision:item.expectedRevision??0}));
 }
 
 function writeQueue(queue: PendingSync[]): void {
     // Do not silently discard queued changes when a large workspace is offline.
     workspaceStorage.setItem(RETRY_QUEUE_KEY, JSON.stringify(queue));
+    window.dispatchEvent(new Event(SYNC_QUEUE_EVENT));
 }
 
 let mutationChain: Promise<unknown> = Promise.resolve();
@@ -78,7 +79,13 @@ function isCurrent(item: PendingSync): boolean {
 }
 
 function removeIfCurrent(item: PendingSync): void {
-    writeQueue(readQueue().filter(queued => !(sameRecord(item, queued) && queued.operationId === item.operationId)));
+    writeQueue(readQueue().filter(queued => !(sameRecord(item, queued) && queued.operationId === item.operationId)).map(queued => {
+        // A newer edit queued while this request was in flight was based on the same local version.
+        // Only advance its precondition when our own successful write established the exact next revision.
+        const acknowledged=knownCloudRevision(item.collection,item.recordId);
+        return sameRecord(item,queued)&&!queued.conflict&&queued.expectedRevision===item.expectedRevision&&acknowledged===item.expectedRevision+1
+            ? {...queued,expectedRevision:acknowledged}:queued;
+    }));
 }
 
 async function uploadResource(resource: Resource, precondition: MutationPrecondition): Promise<void> {
@@ -98,20 +105,7 @@ function markConflict(item: PendingSync, reason: unknown): void {
 }
 
 /** Destructive incoming operations must fail closed if the durable queue is corrupt. */
-export function getPendingCloudChanges(): PendingSync[] {
-    const raw = workspaceStorage.getItem(RETRY_QUEUE_KEY);
-    if (raw === null) return [];
-    const parsed: unknown = JSON.parse(raw);
-    const queue = readQueue();
-    if (!Array.isArray(parsed) || parsed.length !== queue.length ||
-        queue.some(item => item.userId !== getWorkspaceAccountId() ||
-            !["subjects","resources","notes","folders","timetable","timetable_completions"].includes(item.collection) ||
-            !item.recordId || !item.operationId || (item.conflict !== undefined &&
-                (!item.conflict || typeof item.conflict !== "object" || !("remote" in item.conflict))))) {
-        throw new Error("The sync queue could not be verified. Export your workspace before attempting recovery.");
-    }
-    return queue;
-}
+export function getPendingCloudChanges(): PendingSync[] { return readQueue(); }
 
 /** Only after the reviewed cloud copy is durably stored locally. */
 export function finishCloudAdoption(item: PendingSync): void {
@@ -146,12 +140,13 @@ async function runOrQueue(
     // mutation supersedes the same record's older queued operation.
     const item = enqueue(collection, recordId, deleted);
     await serialize(async () => {
-        if (!isCurrent(item) || item.conflict) return;
+        const current=readQueue().find(queued=>sameRecord(item,queued)&&queued.operationId===item.operationId);
+        if (!current || current.conflict || !navigator.onLine) return;
         try {
-            await action(item);
-            removeIfCurrent(item);
+            await action(current);
+            removeIfCurrent(current);
         } catch (reason) {
-            markConflict(item, reason);
+            markConflict(current, reason);
             throw reason;
         }
     });

@@ -25,3 +25,5 @@ dist-ssr
 
 # Local PDF.js runtime assets (copied at build time)
 /public/pdf-assets/
+
+/public/ocr-assets/

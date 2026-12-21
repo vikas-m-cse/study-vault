@@ -32,6 +32,7 @@ const Documents=lazy(()=>import("./Documents"));
 const StudyAssistant=lazy(()=>import("./StudyAssistant"));
 import FocusCockpit from "./FocusCockpit";
 import BackupCenter from "./components/BackupCenter";
+import OfflineCenter from "./components/OfflineCenter";
 import CloudConflictCenter from "./components/CloudConflictCenter";
 import StudyVaultToolbar from "./components/StudyVaultToolbar";
 import {
@@ -50,7 +51,7 @@ import {
     restoreCloudWorkspaceToLocal,
     mergeCloudWorkspaceToLocal,
 } from "./services/cloudRestore";
-import { syncSubjectChanges, syncResource, syncResourceDeletion, flushPendingCloudSync } from "./services/cloudAutoSync";
+import { syncSubjectChanges, syncResource, syncResourceDeletion, flushPendingCloudSync, getPendingCloudChanges, SYNC_QUEUE_EVENT } from "./services/cloudAutoSync";
 
 // ---------------------------------------------------------------------------
 // Default subjects shown on first launch (before any user data is saved)
@@ -167,39 +168,36 @@ function WorkspaceEntry({ session }: { session: Session }) {
 function WorkspaceApp({ session }: { session: Session }) {
     const [migrationBusy, setMigrationBusy] = useState(false);
     const [migrationMessage, setMigrationMessage] = useState<string | null>(null);
-    const [pendingCloudChanges, setPendingCloudChanges] = useState(0);
+    const [pendingCloudChanges,setPendingCloudChanges]=useState<number|null>(null);
+    const [conflictCount,setConflictCount]=useState(0);
+    const [queueIssue,setQueueIssue]=useState("");
+    const [syncing,setSyncing]=useState(false);
+    const retryBusy=useRef(false);
     const [isConflictCenterOpen, setIsConflictCenterOpen] = useState(false);
     const [shouldPersistSubjects, setShouldPersistSubjects] = useState(false);
     const previousSubjectsRef = useRef<Subject[]>([]);
     const subjectDraftToken = useRef<string | null>(null);
 
-    // Retry durable cloud writes whenever the app starts, reconnects, or returns to the foreground.
-    useEffect(() => {
-        if (!supabase) return;
-
-        const retry = () => {
-            void flushPendingCloudSync().then(({ pending }) => {
-                setPendingCloudChanges(pending);
-            }).catch((error) => {
-                console.warn("[StudyVault] Automatic cloud retry could not run:", error);
-            });
-        };
-
-        retry();
-        const handleOnline = () => retry();
-        const handleVisibility = () => {
-            if (document.visibilityState === "visible") retry();
-        };
-        window.addEventListener("online", handleOnline);
-        document.addEventListener("visibilitychange", handleVisibility);
-        const interval = window.setInterval(retry, 30_000);
-
-        return () => {
-            window.removeEventListener("online", handleOnline);
-            document.removeEventListener("visibilitychange", handleVisibility);
-            window.clearInterval(interval);
-        };
-    }, [session.user.id]);
+    const refreshQueue=useCallback(()=>{
+        try{const pending=getPendingCloudChanges();setPendingCloudChanges(pending.length);setConflictCount(pending.filter(p=>p.conflict).length);setQueueIssue("");}
+        catch(e){setPendingCloudChanges(null);setConflictCount(0);setQueueIssue(e instanceof Error?e.message:"Could not verify pending cloud changes.");}
+    },[]);
+    const retryPending=useCallback(()=>{
+        if(!supabase||retryBusy.current||!navigator.onLine){refreshQueue();return;}
+        retryBusy.current=true;setSyncing(true);
+        void flushPendingCloudSync().catch(error=>console.warn("[StudyVault] Automatic cloud retry could not run:",error)).finally(()=>{retryBusy.current=false;setSyncing(false);refreshQueue();});
+    },[refreshQueue]);
+    // Retry when the authenticated app is open; background sync is not required or assumed.
+    useEffect(()=>{
+        queueMicrotask(()=>{refreshQueue();retryPending();});
+        const visible=()=>{if(document.visibilityState==="visible")retryPending();};
+        window.addEventListener(SYNC_QUEUE_EVENT,refreshQueue);
+        window.addEventListener("online",retryPending);
+        window.addEventListener("offline",refreshQueue);
+        document.addEventListener("visibilitychange",visible);
+        const timer=window.setInterval(retryPending,30_000);
+        return ()=>{window.removeEventListener(SYNC_QUEUE_EVENT,refreshQueue);window.removeEventListener("online",retryPending);window.removeEventListener("offline",refreshQueue);document.removeEventListener("visibilitychange",visible);window.clearInterval(timer);};
+    },[refreshQueue,retryPending,session.user.id]);
 
     const handleCloudMigration = useCallback(async () => {
         const confirmed = window.confirm(
@@ -586,14 +584,14 @@ function WorkspaceApp({ session }: { session: Session }) {
                     <button type="button" onClick={handleMergeLocalToCloud} disabled={migrationBusy}>{migrationBusy ? "Working…" : "Back up missing local data to cloud"}</button>
                     <button type="button" onClick={handleMergeCloudWorkspace} disabled={migrationBusy}>{migrationBusy ? "Working…" : "Merge missing workspace data from cloud"}</button>
                     <button type="button" onClick={handleCloudRestore} disabled={migrationBusy}>{migrationBusy ? "Working…" : "Restore cloud data"}</button>
-                    {activePage === "Dashboard" && <button type="button" disabled={!hasWorkspaceLease() || migrationBusy} title={hasWorkspaceLease() ? "Review changes from other devices" : "Requires browser workspace locking"} onClick={() => {
-                        if (!window.confirm("Save any open study edits before opening cloud review. StudyVault will reload into a dedicated synchronization screen.")) return;
-                        try { openSyncReview(); } catch (error) { setMigrationMessage(error instanceof Error ? error.message : "Could not open cloud review."); }
-                    }}>Cloud sync inbox</button>}
                     <button type="button" onClick={handleSignOut}>Sign out</button>
                 </div>
                 {migrationMessage && <div className="storage-error-banner" role="status">{migrationMessage}</div>}
-                {pendingCloudChanges > 0 && <div className="storage-error-banner" role="status">Cloud backup has {pendingCloudChanges} change(s) waiting to sync. Network errors retry automatically; conflicting versions need your review. <button type="button" onClick={() => setIsConflictCenterOpen(true)}>Review sync conflicts</button></div>}
+                <OfflineCenter pending={pendingCloudChanges} conflicts={conflictCount} syncing={syncing} queueIssue={queueIssue} onRetry={retryPending} canReview={activePage==="Dashboard"&&hasWorkspaceLease()&&!migrationBusy&&!syncing} onReview={()=>{
+                    if(!window.confirm("Save open edits before reviewing cloud changes and study-state checkpoints. StudyVault will reload into the synchronization screen."))return;
+                    try{openSyncReview();}catch(error){setMigrationMessage(error instanceof Error?error.message:"Could not open cloud review.");}
+                }}/>
+                {conflictCount>0&&<div className="storage-error-banner" role="status">{conflictCount} cloud conflict(s) need your decision. <button type="button" onClick={()=>setIsConflictCenterOpen(true)}>Review sync conflicts</button></div>}
                 <Topbar
                     onAddResource={handleAddResource}
                     onOpenBackup={() => setIsBackupOpen(true)}

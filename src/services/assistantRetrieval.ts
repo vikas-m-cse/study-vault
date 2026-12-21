@@ -15,7 +15,7 @@ export function availableSources(notes:Note[],resources:Resource[],verified:PdfI
     const indexed=new Map(verified.map(i=>[i.id,i]));
     return [
         ...notes.filter(n=>n.status==="active"&&!n.tags.includes("ai-assisted")&&n.plainText.trim().length>=6).map(n=>({kind:"note" as const,key:"note:"+n.id,title:n.title,subjectId:n.subjectId,note:n})),
-        ...resources.flatMap(r=>{const index=indexed.get(r.id);return index&&index.pages.some(p=>p.text.trim().length>=6)?[{kind:"pdf" as const,key:"pdf:"+r.id,title:r.title,subjectId:r.subjectId,resource:r,index}]:[];}),
+        ...resources.flatMap(r=>{const index=indexed.get(r.id);return index&&index.pages.some(p=>p.method!=="ocr"&&p.text.trim().length>=6)?[{kind:"pdf" as const,key:"pdf:"+r.id,title:r.title,subjectId:r.subjectId,resource:r,index}]:[];}),
     ].sort((a,b)=>a.title.localeCompare(b.title)||a.key.localeCompare(b.key));
 }
 function segment(text:string,source:LocalSource,page:number|undefined,max:number):Chunk[]{
@@ -48,7 +48,7 @@ export function retrieveEvidence(sources:LocalSource[],selectedKeys:string[],que
     // Give every selected source a fair scan budget; do not let one giant PDF consume the entire corpus.
     const perSource=Math.floor(MAX_SCAN/selected.length);
     for(const source of selected){
-        const texts=source.kind==="note"?[{text:source.note.plainText,page:undefined}]:source.index.pages;
+        const texts=source.kind==="note"?[{text:source.note.plainText,page:undefined}]:source.index.pages.filter(p=>p.method!=="ocr");
         let used=0;
         for(const entry of texts){
             if(used>=perSource){truncated=true;break;}

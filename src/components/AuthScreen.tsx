@@ -1,10 +1,14 @@
 import { useState, type FormEvent } from "react";
 import { supabase } from "../lib/supabase";
 import "./auth-screen.css";
+import { offlineStatus, subscribeOffline } from "../services/offline";
+import { useEffect } from "react";
 
 type AuthMode = "login" | "signup";
 
 export default function AuthScreen() {
+    const [connection,setConnection]=useState(offlineStatus);
+    useEffect(()=>subscribeOffline(()=>setConnection(offlineStatus())),[]);
     const [mode, setMode] = useState<AuthMode>("login");
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
@@ -84,6 +88,7 @@ export default function AuthScreen() {
         <main className="auth-page">
             <section className="auth-card" aria-labelledby="auth-title">
                 <div className="auth-brand"><div className="auth-brand-mark">S</div><span>StudyVault</span></div>
+                {!connection.online&&<p className="auth-notice" role="status">You are offline and no usable signed-in session was restored. Reconnect to sign in. Saved local data has not been deleted.</p>}
                 <div className="auth-heading">
                     <p className="auth-eyebrow">YOUR PERSONAL LEARNING SPACE</p>
                     <h1 id="auth-title">{mode === "login" ? "Welcome back" : "Create your account"}</h1>
