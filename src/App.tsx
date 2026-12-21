@@ -2,6 +2,8 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import type { Session } from "@supabase/supabase-js";
 import AuthScreen from "./components/AuthScreen";
+import WorkspaceGate from "./components/WorkspaceGate";
+import { bindWorkspaceAccount, getWorkspaceAccountId } from "./services/workspaceScope";
 import { isSupabaseConfigured, supabase } from "./lib/supabase";
 import { Sidebar } from "./components/Sidebar";
 import { Topbar } from "./components/Topbar";
@@ -75,38 +77,78 @@ const DEFAULT_SUBJECTS: Subject[] = [
 function App() {
     const [session, setSession] = useState<Session | null>(null);
     const [authLoading, setAuthLoading] = useState(Boolean(supabase));
+    const [scopeError, setScopeError] = useState<string | null>(null);
+
+    useEffect(() => {
+        if (!supabase) return;
+        let active = true;
+        let observedAuthEvent = false;
+
+        function applySession(nextSession: Session | null) {
+            if (!active) return;
+            const bound = getWorkspaceAccountId();
+            if (bound && nextSession?.user.id !== bound) {
+                // Do not rebind in this runtime: old asynchronous writes may still exist.
+                setSession(null);
+                setAuthLoading(true);
+                window.location.reload();
+                return;
+            }
+            try {
+                if (nextSession) bindWorkspaceAccount(nextSession.user.id);
+                setSession(nextSession);
+                setAuthLoading(false);
+            } catch (error) {
+                setScopeError(error instanceof Error ? error.message : "Could not safely open this account.");
+                setSession(null);
+                setAuthLoading(false);
+            }
+        }
+
+        const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+            observedAuthEvent = true;
+            applySession(nextSession);
+        });
+        supabase.auth.getSession().then(({ data, error }) => {
+            if (!active || observedAuthEvent) return;
+            if (error) {
+                console.error("[StudyVault] Could not restore auth session:", error);
+                applySession(null);
+                return;
+            }
+            applySession(data.session);
+        }).catch(error => {
+            if (!active || observedAuthEvent) return;
+            console.error("[StudyVault] Could not restore auth session:", error);
+            applySession(null);
+        });
+        return () => { active = false; subscription.unsubscribe(); };
+    }, []);
+
+    if (scopeError) return <div className="app-layout"><div className="app-loading"><p role="alert">{scopeError}</p><button type="button" onClick={() => window.location.reload()}>Reload StudyVault</button></div></div>;
+    if (authLoading) return <div className="app-layout"><div className="app-loading"><p>Checking your StudyVault session…</p></div></div>;
+    if (!isSupabaseConfigured || !session) return <AuthScreen />;
+
+    return (
+        <WorkspaceGate accountLabel={session.user.email ?? "Your account"} onSignOut={async () => {
+            if (!supabase) return;
+            const { error } = await supabase.auth.signOut();
+            if (error) throw error;
+        }}>
+            <WorkspaceApp session={session} />
+        </WorkspaceGate>
+    );
+}
+
+function WorkspaceApp({ session }: { session: Session }) {
     const [migrationBusy, setMigrationBusy] = useState(false);
     const [migrationMessage, setMigrationMessage] = useState<string | null>(null);
     const [shouldPersistSubjects, setShouldPersistSubjects] = useState(false);
     const previousSubjectsRef = useRef<Subject[]>([]);
 
-    useEffect(() => {
-        if (!supabase) return;
-
-        let active = true;
-        const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-            if (!active) return;
-            setSession(nextSession);
-            setAuthLoading(false);
-        });
-
-        supabase.auth.getSession().then(({ data, error }) => {
-            if (!active) return;
-            if (error) console.error("[StudyVault] Could not restore auth session:", error);
-            setSession(data.session);
-            setAuthLoading(false);
-        });
-
-        return () => {
-            active = false;
-            subscription.unsubscribe();
-        };
-    }, []);
-
-
     // Retry durable cloud writes whenever the app starts, reconnects, or returns to the foreground.
     useEffect(() => {
-        if (!session || !supabase) return;
+        if (!supabase) return;
 
         const retry = () => {
             void flushPendingCloudSync().then(({ pending }) => {
@@ -132,7 +174,7 @@ function App() {
             document.removeEventListener("visibilitychange", handleVisibility);
             window.clearInterval(interval);
         };
-    }, [session?.user.id]);
+    }, [session.user.id]);
 
     const handleCloudMigration = useCallback(async () => {
         const confirmed = window.confirm(
@@ -229,6 +271,7 @@ function App() {
         if (!supabase) return;
         const { error } = await supabase.auth.signOut();
         if (error) console.error("[StudyVault] Sign out failed:", error);
+        else window.location.reload();
     }, []);
 
     const [activePage, setActivePage] = useState("Dashboard");
@@ -471,15 +514,6 @@ function App() {
             navigate("Notes");
         }
     }, [navigate]);
-
-    // Authentication is required before the local workspace is opened.
-    if (authLoading) {
-        return <div className="app-layout"><div className="app-loading"><p>Checking your StudyVault session…</p></div></div>;
-    }
-
-    if (!isSupabaseConfigured || !session) {
-        return <AuthScreen />;
-    }
 
     // -----------------------------------------------------------------------
     // Loading guard — show nothing until IndexedDB data is ready
