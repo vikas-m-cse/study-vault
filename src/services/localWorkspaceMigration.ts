@@ -1,3 +1,4 @@
+import { workspaceStorage } from "./workspaceScope";
 import type { Resource } from "../types/resource";
 import type { Subject } from "../Subjects";
 import type { Note, Folder } from "../types/note";
@@ -29,7 +30,7 @@ type LocalRecord = {
 
 function parseLocalJson(key: string): unknown {
     try {
-        const raw = localStorage.getItem(key);
+        const raw = workspaceStorage.getItem(key);
         return raw ? JSON.parse(raw) as unknown : null;
     } catch (error) {
         throw new Error(`Could not read local timetable data (${key}). Nothing was uploaded.`, { cause: error });
