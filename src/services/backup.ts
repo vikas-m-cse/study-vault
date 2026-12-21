@@ -1,3 +1,4 @@
+import { isPortableWorkspaceKey, RETRY_QUEUE_KEY, sanitizeResourceForWorkspace, workspaceStorage } from "./workspaceScope";
 import {
   openStudyVaultDB,
   STORE_FILES,
@@ -107,12 +108,9 @@ export async function downloadStudyVaultBackup(): Promise<void> {
   await completed;
 
   const localState: Record<string, string> = {};
-  for (let i = 0; i < localStorage.length; i += 1) {
-    const key = localStorage.key(i);
-    if (key?.startsWith("studyvault-")) {
-      const value = localStorage.getItem(key);
-      if (value !== null) localState[key] = value;
-    }
+  for (const key of workspaceStorage.keys().filter(isPortableWorkspaceKey)) {
+    const value = workspaceStorage.getItem(key);
+    if (value !== null) localState[key] = value;
   }
 
   const backup: Backup = {
@@ -134,6 +132,8 @@ export async function downloadStudyVaultBackup(): Promise<void> {
 export async function restoreStudyVaultBackup(file: File): Promise<void> {
   const parsed: unknown = JSON.parse(await file.text());
   validateBackup(parsed);
+  const pending = workspaceStorage.getItem(RETRY_QUEUE_KEY);
+  if (pending && pending !== "[]") throw new Error("There are pending cloud changes. Reconnect and let synchronization finish before replacing your local workspace.");
 
   // Decode and validate all records before opening the write transaction.
   const decoded = new Map<string, unknown[]>();
@@ -145,7 +145,7 @@ export async function restoreStudyVaultBackup(file: File): Promise<void> {
         const item = record as Record<string, unknown>;
         return { ...item, blob: decodeBlob(item.blob) };
       }
-      return record;
+      return name === STORE_RESOURCES ? sanitizeResourceForWorkspace(record) : record;
     }));
   }
 
@@ -162,28 +162,22 @@ export async function restoreStudyVaultBackup(file: File): Promise<void> {
   // Keep unrelated localStorage keys intact. If applying settings fails, make a best-effort
   // rollback of StudyVault-owned settings so an interrupted restore is not left half-applied.
   const previousLocalState: Record<string, string> = {};
-  for (let i = 0; i < localStorage.length; i += 1) {
-    const key = localStorage.key(i);
-    if (key?.startsWith("studyvault-")) {
-      const value = localStorage.getItem(key);
-      if (value !== null) previousLocalState[key] = value;
-    }
+  for (const key of workspaceStorage.keys().filter(isPortableWorkspaceKey)) {
+    const value = workspaceStorage.getItem(key);
+    if (value !== null) previousLocalState[key] = value;
   }
 
   try {
     const keysToRemove = Object.keys(previousLocalState);
-    keysToRemove.forEach((key) => localStorage.removeItem(key));
+    keysToRemove.forEach((key) => workspaceStorage.removeItem(key));
     for (const [key, value] of Object.entries(parsed.localState)) {
-      if (key.startsWith("studyvault-")) localStorage.setItem(key, value);
+      if (isPortableWorkspaceKey(key)) workspaceStorage.setItem(key, value);
     }
   } catch (error) {
     try {
-      for (let i = localStorage.length - 1; i >= 0; i -= 1) {
-        const key = localStorage.key(i);
-        if (key?.startsWith("studyvault-")) localStorage.removeItem(key);
-      }
+      for (const key of workspaceStorage.keys().filter(isPortableWorkspaceKey)) workspaceStorage.removeItem(key);
       for (const [key, value] of Object.entries(previousLocalState)) {
-        localStorage.setItem(key, value);
+        workspaceStorage.setItem(key, value);
       }
     } catch {
       // Preserve the original restore error if browser storage itself remains unavailable.
