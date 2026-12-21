@@ -3,6 +3,7 @@ import "fake-indexeddb/auto";
 import { afterEach } from "vitest";
 import { cleanup } from "@testing-library/react";
 import { DB_NAME, resetStudyVaultDBForTests } from "../services/database";
+import { resetWorkspaceScopeForTests } from "../services/workspaceScope";
 
 // jsdom Blob is not retained by fake-indexeddb structured cloning.
 // Use Node Blob to verify attachment data survives an IndexedDB round trip.
@@ -19,6 +20,8 @@ function deleteDatabase(name: string): Promise<void> {
 
 afterEach(async () => {
     cleanup();
-    resetStudyVaultDBForTests();
-    await deleteDatabase(DB_NAME);
+    const names = new Set([DB_NAME, ...resetStudyVaultDBForTests()]);
+    resetWorkspaceScopeForTests();
+    localStorage.clear();
+    await Promise.all([...names].map(deleteDatabase));
 });
