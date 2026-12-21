@@ -31,7 +31,7 @@ These are feature benchmarks, not an instruction to copy another product's inter
 | Priority | Experience | Acceptance criteria |
 |---|---|---|
 | P0 | **Learning loop** | Review and Progress count identical concepts; scheduled concepts remain visible; finite sessions end; failed recall can be recorded; actual next intervals are shown; historical data still loads. This first milestone is implemented in the accompanying change. |
-| P0 | **Trust, offline and sync** | Account-scoped IndexedDB/local storage; explicit migration for old device data; RLS and storage-policy tests with two users; no stale writes silently replacing newer edits; visible queued/synced/conflict states; resumable attachments and full learning-history sync; offline launch and recovery tests. |
+| P0 | **Trust, offline and sync** | Account-scoped IndexedDB/local storage and explicit legacy recovery are implemented in the account-safe workspace release candidate ([details](account-safe-workspace.md)); remaining: RLS and storage-policy tests with two users; no stale writes silently replacing newer edits; visible queued/synced/conflict states; resumable attachments and full learning-history sync; offline launch and recovery tests. |
 | P1 | **Knowledge model and notes** | Stable concept identifiers survive notes being reordered/edited; sources and linked concepts have versioned identities; linked references and backlinks work; editor supports mathematics, tables, code, diagrams, accessible keyboard interaction and autosave recovery. |
 | P1 | **Resource library** | Accessible document viewer, PDF highlights and annotations with page-level references, document text indexing, deduplication, import/export and knowledge links. Search returns actionable hits quickly, with subject/folder/tag filters. |
 | P1 | **Review and study tools** | Editable flashcards and question sets saved independently of notes, user-reviewed generation, question-type variety, real evidence and confidence collected separately, validated scheduler migration, exam-aware review workload, source references, and safe retry after an incorrect attempt. |
@@ -44,7 +44,7 @@ These are feature benchmarks, not an instruction to copy another product's inter
 
 ### Known risks to address before a broad production release
 
-- The current device-level workspace uses shared IndexedDB and localStorage keys. Authentication alone is not enough to isolate a shared browser. Migrate to a per-account namespace without silently moving or deleting legacy material.
+- The account-safe workspace candidate partitions new local data by account. Legacy shared storage is retained for explicit recovery. Rehearse real account switching and migration before release; no browser-local namespace can protect against device-level access or malicious same-origin code.
 - Sync currently uploads selected collection types and supports manual merge/restore. It must not be described as full bidirectional conflict-safe synchronization until this is tested and implemented. Learning state and focus history need account-scoped persistence.
 - Positional concept IDs are intentionally retained for compatibility in the first milestone, but editing the ordering of sections can reassign history to different content. A stable concept model and migration are needed.
 - The current review scheduler and mastery figures are heuristic. Validate scheduling, feedback, calibration, and actual retention before making learning performance claims.
