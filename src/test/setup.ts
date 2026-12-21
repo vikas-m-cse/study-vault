@@ -22,6 +22,6 @@ afterEach(async () => {
     cleanup();
     const names = new Set([DB_NAME, ...resetStudyVaultDBForTests()]);
     resetWorkspaceScopeForTests();
-    localStorage.clear();
+    if (typeof localStorage !== "undefined") localStorage.clear();
     await Promise.all([...names].map(deleteDatabase));
 });
