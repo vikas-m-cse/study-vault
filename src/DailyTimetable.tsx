@@ -1,3 +1,4 @@
+import { workspaceStorage } from "./services/workspaceScope";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CalendarDays, Clock3, Plus, Trash2, Check, Pencil, X, Coffee, BookOpen, GraduationCap, Utensils, Dumbbell, Sparkles, ChevronLeft, ChevronRight, Target, Sun, RotateCcw, ArrowRight, CircleCheck, ExternalLink, Link2 } from "lucide-react";
 import type { Resource } from "./types/resource";
@@ -28,8 +29,8 @@ const formatTime=(v:string)=>{const [h,m]=v.split(":").map(Number);const d=new D
 const duration=(b:TimeBlock)=>Math.max(0,toMinutes(b.end)-toMinutes(b.start));
 const applies=(b:TimeBlock,d:Date)=>b.days==="everyday"||(b.days==="weekdays"&&d.getDay()>=1&&d.getDay()<=5)||(b.days==="weekend"&&(d.getDay()===0||d.getDay()===6));
 const repeatsOnSameDay=(a:Repeat,b:Repeat)=>a==="everyday"||b==="everyday"||a===b;
-function loadPlan():TimeBlock[]{try{const v=localStorage.getItem(PLAN_KEY);if(v){const p:unknown=JSON.parse(v);if(Array.isArray(p))return p as TimeBlock[];}}catch { /* Keep the in-memory defaults when browser storage is unavailable. */ }return starterPlan;}
-function loadDone():CompletionMap{try{const v=localStorage.getItem(COMPLETION_KEY);if(v)return JSON.parse(v) as CompletionMap;}catch { /* Keep the in-memory defaults when browser storage is unavailable. */ }return {};}
+function loadPlan():TimeBlock[]{try{const v=workspaceStorage.getItem(PLAN_KEY);if(v){const p:unknown=JSON.parse(v);if(Array.isArray(p))return p as TimeBlock[];}}catch { /* Keep the in-memory defaults when browser storage is unavailable. */ }return starterPlan;}
+function loadDone():CompletionMap{try{const v=workspaceStorage.getItem(COMPLETION_KEY);if(v)return JSON.parse(v) as CompletionMap;}catch { /* Keep the in-memory defaults when browser storage is unavailable. */ }return {};}
 
 export default function DailyTimetable({ resources = [], subjects = [], onOpenResource = () => {} }: DailyTimetableProps){
  const [blocks,setBlocks]=useState<TimeBlock[]>(loadPlan);
@@ -40,10 +41,17 @@ export default function DailyTimetable({ resources = [], subjects = [], onOpenRe
  const [editingId,setEditingId]=useState<string|null>(null);
  const [error,setError]=useState("");
  const [draft,setDraft]=useState<Omit<TimeBlock,"id">>({title:"",start:"17:00",end:"18:00",category:"study",days:"weekdays",subjectId:undefined,resourceId:undefined});
- useEffect(()=>{try{localStorage.setItem(PLAN_KEY,JSON.stringify(blocks));}catch { /* Keep the in-memory defaults when browser storage is unavailable. */ }},[blocks]);
- useEffect(()=>{try{localStorage.setItem(COMPLETION_KEY,JSON.stringify(doneByDate));}catch { /* Keep the in-memory defaults when browser storage is unavailable. */ }},[doneByDate]);
- const hasMountedSync = useRef(false);
- useEffect(()=>{if(!hasMountedSync.current){hasMountedSync.current=true;return;}syncTimetable(blocks,doneByDate).catch(error=>console.error("[StudyVault] Timetable saved locally; cloud sync failed:",error));},[blocks,doneByDate]);
+ // Opening the planner, including StrictMode's repeated effects, must not persist
+ // or upload starter defaults before the student explicitly edits the routine.
+ const lastSaved = useRef({ plan:JSON.stringify(blocks), completions:JSON.stringify(doneByDate) });
+ useEffect(()=>{
+  const plan=JSON.stringify(blocks),completions=JSON.stringify(doneByDate);
+  if(plan===lastSaved.current.plan&&completions===lastSaved.current.completions)return;
+  try{workspaceStorage.setItem(PLAN_KEY,plan);workspaceStorage.setItem(COMPLETION_KEY,completions);}
+  catch(error){console.error("[StudyVault] Could not save timetable on this device:",error);return;}
+  lastSaved.current={plan,completions};
+  syncTimetable(blocks,doneByDate).catch(error=>console.error("[StudyVault] Timetable saved locally; cloud sync failed:",error));
+ },[blocks,doneByDate]);
  useEffect(()=>{const timer=window.setInterval(()=>setClock(new Date()),30_000);return()=>window.clearInterval(timer);},[]);
  useEffect(()=>{if(!formOpen)return;const handleKeyDown=(event:KeyboardEvent)=>{if(event.key==="Escape")setFormOpen(false);};window.addEventListener("keydown",handleKeyDown);return()=>window.removeEventListener("keydown",handleKeyDown);},[formOpen]);
  const activeDate=useMemo(()=>{const [y,m,d]=selectedDate.split("-").map(Number);return new Date(y,m-1,d);},[selectedDate]);
