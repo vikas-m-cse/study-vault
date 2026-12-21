@@ -48,6 +48,17 @@ jobs:
       - uses: actions/checkout@v4
       - name: Exercise schema, RLS, and revision preconditions
         run: |
-          for sql in supabase/tests/workspace_revision_bootstrap.sql supabase/migrations/20261031000100_create_user_workspaces.sql supabase/pending-migrations/workspace_revision_protocol.sql supabase/tests/workspace_revision_protocol.sql; do
+          for sql in supabase/tests/workspace_revision_bootstrap.sql supabase/migrations/20261031000100_create_user_workspaces.sql supabase/pending-migrations/workspace_revision_protocol.sql supabase/tests/workspace_revision_protocol.sql supabase/pending-migrations/study_assistant_quota.sql supabase/tests/study_assistant_quota.sql; do
             docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -d studyvault_test -v ON_ERROR_STOP=1 < "$sql" || exit 1
           done
+
+  assistant-edge:
+    name: Study assistant Edge Function type check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type check the authenticated provider bridge
+        run: deno check supabase/functions/study-assistant/index.ts
