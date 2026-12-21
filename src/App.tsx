@@ -143,6 +143,7 @@ function App() {
 function WorkspaceApp({ session }: { session: Session }) {
     const [migrationBusy, setMigrationBusy] = useState(false);
     const [migrationMessage, setMigrationMessage] = useState<string | null>(null);
+    const [pendingCloudChanges, setPendingCloudChanges] = useState(0);
     const [shouldPersistSubjects, setShouldPersistSubjects] = useState(false);
     const previousSubjectsRef = useRef<Subject[]>([]);
 
@@ -152,9 +153,7 @@ function WorkspaceApp({ session }: { session: Session }) {
 
         const retry = () => {
             void flushPendingCloudSync().then(({ pending }) => {
-                if (pending > 0) {
-                    setMigrationMessage(`Cloud backup has ${pending} change(s) waiting to sync. StudyVault will retry automatically.`);
-                }
+                setPendingCloudChanges(pending);
             }).catch((error) => {
                 console.warn("[StudyVault] Automatic cloud retry could not run:", error);
             });
@@ -332,7 +331,7 @@ function WorkspaceApp({ session }: { session: Session }) {
                 // Keep starter subjects in memory only until the user edits them.
                 // A fresh device must remain empty so cloud restore can populate it.
                 previousSubjectsRef.current = savedSubjects;
-                setShouldPersistSubjects(savedSubjects.length > 0);
+                setShouldPersistSubjects(false); // Opening an existing workspace is not a new edit.
                 setSubjects(savedSubjects.length > 0 ? savedSubjects : DEFAULT_SUBJECTS);
                 setResources(savedResources);
             } catch (err) {
@@ -547,6 +546,7 @@ function WorkspaceApp({ session }: { session: Session }) {
                     <button type="button" onClick={handleSignOut}>Sign out</button>
                 </div>
                 {migrationMessage && <div className="storage-error-banner" role="status">{migrationMessage}</div>}
+                {pendingCloudChanges > 0 && <div className="storage-error-banner" role="status">Cloud backup has {pendingCloudChanges} change(s) waiting to sync. StudyVault will retry automatically.</div>}
                 <Topbar
                     onAddResource={handleAddResource}
                     onOpenBackup={() => setIsBackupOpen(true)}
