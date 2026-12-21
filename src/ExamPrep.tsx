@@ -4,7 +4,7 @@ import type { Subject } from "./Subjects";
 import type { Note } from "./types/note";
 import type { Resource } from "./types/resource";
 import { getAllNotes } from "./services/noteStorage";
-import { createSession, emptyExamState, expireSession, mistakeQueue, startSession, submitSession, type ExamItem, type ExamState, type SessionConfig, type Topic } from "./services/examCore";
+import { createSession, emptyExamState, expireSession, mistakeQueue, startSession, submitSession, type ExamItem, type SessionConfig, type Topic } from "./services/examCore";
 import { loadExamState, saveExamState } from "./services/examStorage";
 import { QuestionBankPanel, SyllabusPanel, type ExamUpdate } from "./components/ExamBank";
 import { ActiveExamSession, ExamResults, MistakePanel, PracticeSetup } from "./components/ExamSession";

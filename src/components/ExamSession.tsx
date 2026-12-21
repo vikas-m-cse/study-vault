@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Clock3, Flag, ArrowRight, ArrowLeft } from "lucide-react";
-import { answerQuestion, eligibleQuestions, MAX_ANSWER_LENGTH, MAX_SESSION_QUESTIONS, mistakeQueue, moveQuestion, outcome, questionKey, ratePracticeWritten, rateSubmittedWritten, responseFor, revealPracticeFeedback, scoreAttempt, toggleFlag, type ExamItem, type ExamSession, type ExamState, type Rating, type Response, type SessionConfig, type SourceKind } from "../services/examCore";
-import { sourceText, type ExamUpdate } from "./ExamBank";
+import { answerQuestion, eligibleQuestions, MAX_ANSWER_LENGTH, MAX_SESSION_QUESTIONS, mistakeQueue, moveQuestion, outcome, questionKey, ratePracticeWritten, rateSubmittedWritten, responseFor, revealPracticeFeedback, scoreAttempt, sourceText, toggleFlag, type ExamItem, type ExamSession, type ExamState, type Rating, type Response, type SessionConfig, type SourceKind } from "../services/examCore";
+import type { ExamUpdate } from "./ExamBank";
 
 const names={correct:"Correct",partial:"Partially correct",incorrect:"Incorrect",unanswered:"Unanswered",ungraded:"Not self-assessed"};
 function elapsed(seconds:number){const m=Math.floor(seconds/60);return m+":"+String(seconds%60).padStart(2,"0");}

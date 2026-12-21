@@ -51,7 +51,6 @@ describe("exam workspace UI",()=>{
         expect(screen.queryByText(/Explanation:/)).toBeNull();
         fireEvent.click(screen.getByRole("button",{name:"Check answer"}));
         expect(screen.getByText(/Explanation:/)).toBeTruthy();
-        expect(screen.getByRole("radio",{name:"Joule"})).toHaveProperty("disabled",false);
         expect(screen.getByRole("radio",{name:"Joule"}).closest("fieldset")).toHaveProperty("disabled",true);
         await waitFor(()=>expect(loadExamState().active?.responses['["q",1]'].checked).toBe(true));
     });

@@ -3,15 +3,12 @@ import { ArrowRight, BookOpen, FileText, Plus, Search, Upload } from "lucide-rea
 import type { Subject } from "../Subjects";
 import type { Note } from "../types/note";
 import type { Resource } from "../types/resource";
-import { assertQuestion, assertTopic, removeQuestion, removeTopic, topicEvidence, upsertQuestion, upsertTopic, type ExamQuestion, type ExamState, type SourceKind, type Topic, type TopicStatus } from "../services/examCore";
+import { assertQuestion, assertTopic, sourceText, removeQuestion, removeTopic, topicEvidence, upsertQuestion, upsertTopic, type ExamQuestion, type ExamState, type SourceKind, type Topic, type TopicStatus } from "../services/examCore";
 import { parseQuestionImport } from "../services/examStorage";
 
 export type ExamUpdate=(transform:(state:ExamState)=>ExamState)=>boolean;
 const statusNames:Record<TopicStatus,string>={"not-started":"Not started",studying:"Studying",covered:"Covered"};
-const sourceNames:Record<SourceKind,string>={original:"Original",pyq:"Previous-year",reference:"Reference"};
-export function sourceText(q:Pick<ExamQuestion,"sourceKind"|"sourceLabel"|"year">):string{
-    return [sourceNames[q.sourceKind],q.year,q.sourceLabel].filter(Boolean).join(" · ");
-}
+
 type TopicFormProps={initial:Topic|null;subjects:Subject[];notes:Note[];resources:Resource[];subjectFilter:number|null;onSave:(topic:Topic)=>boolean;onClose:()=>void};
 function TopicForm({initial,subjects,notes,resources,subjectFilter,onSave,onClose}:TopicFormProps){
     const [subjectId,setSubjectId]=useState(String(initial?.subjectId??subjectFilter??subjects[0]?.id??""));
@@ -60,6 +57,7 @@ export function SyllabusPanel({state,subjects,notes,resources,subjectFilter,upda
                 <div className="ex-item-head"><h4>{e.topic.title}</h4><select aria-label={`Status for ${e.topic.title}`} value={e.topic.status} onChange={event=>update(current=>upsertTopic(current,{...e.topic,status:event.target.value as TopicStatus}))}>{Object.entries(statusNames).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></div>
                 <div className="ex-topic-metrics"><div><strong>{e.attempted}/{e.total}</strong><span>questions attempted</span></div><div><strong>{e.objectiveAnswered?Math.round(e.objectiveCorrect/e.objectiveAnswered*100)+"%":"—"}</strong><span>MCQ accuracy ({e.objectiveAnswered})</span></div><div><strong>{e.retryCount}</strong><span>to revisit</span></div></div>
                 {e.writtenAssessed>0&&<p className="ex-muted">{e.writtenCorrect}/{e.writtenAssessed} written responses self-rated correct.</p>}
+                {e.ungraded>0&&<p className="ex-muted">{e.ungraded} written response{e.ungraded===1?"":"s"} awaiting self-assessment in Results.</p>}
                 {e.untested>0&&<p className="ex-muted">{e.untested} question{e.untested===1?"":"s"} with no submitted evidence.</p>}
                 <div className="ex-actions">
                     {e.topic.noteId&&<button type="button" className="ex-link" disabled={!notes.some(n=>n.id===e.topic.noteId&&n.status==="active")} onClick={()=>onOpenNote(e.topic.noteId!)}><FileText size={14}/> Note</button>}

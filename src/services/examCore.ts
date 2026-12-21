@@ -12,7 +12,7 @@ export type Response={answer:number|string|null;checked:boolean;rating?:Rating};
 export type ExamSession={id:string;mode:ExamMode;title:string;startedAt:number;deadlineAt:number|null;items:ExamItem[];responses:Record<string,Response>;flags:string[];index:number};
 export type ExamAttempt=ExamSession&{submittedAt:number;submitReason:"manual"|"timeout"};
 export type ExamState={schema:1;revision:number;topics:Topic[];questions:ExamQuestion[];active:ExamSession|null;attempts:ExamAttempt[]};
-export type TopicEvidence={topic:Topic;total:number;attempted:number;objectiveAnswered:number;objectiveCorrect:number;writtenAssessed:number;writtenCorrect:number;retryCount:number;unanswered:number;untested:number};
+export type TopicEvidence={topic:Topic;total:number;attempted:number;objectiveAnswered:number;objectiveCorrect:number;writtenAssessed:number;writtenCorrect:number;retryCount:number;unanswered:number;untested:number;ungraded:number};
 export type ExamSubjectSignal={subjectId:number;answered:number;correct:number;retryCount:number;topicId:string|null;topicTitle:string|null;topicReason:"retry"|"unassessed"|null};
 
 export const MAX_SESSION_QUESTIONS=100;
@@ -47,7 +47,7 @@ export function assertQuestion(v:unknown):asserts v is ExamQuestion{
 }
 function assertItem(v:unknown):asserts v is ExamItem{
     assertQuestion(v);
-    if(!obj(v)||!string(v.topicTitle,1,160)||!string(v.chapter,1,160))throw new Error("Invalid question snapshot.");
+    if(!("topicTitle" in v)||!string(v.topicTitle,1,160)||!("chapter" in v)||!string(v.chapter,1,160))throw new Error("Invalid question snapshot.");
 }
 function assertResponse(v:unknown,item:ExamItem,mode:ExamMode,submitted:boolean):asserts v is Response{
     if(!obj(v)||typeof v.checked!=="boolean"||!(v.answer===null||(item.kind==="mcq"?integer(v.answer,0,item.choices.length-1):string(v.answer,1,MAX_ANSWER_LENGTH))))throw new Error("Invalid recorded response.");
@@ -76,7 +76,7 @@ export function assertExamState(v:unknown):asserts v is ExamState{
     if(v.active!==null)assertSession(v.active,false);
     const attempts:ExamAttempt[]=v.attempts.map(attempt=>{
         assertSession(attempt,true);
-        if(!obj(attempt)||!(attempt.submitReason==="manual"||attempt.submitReason==="timeout")||!integer(attempt.submittedAt,attempt.startedAt)||
+        if(!("submitReason" in attempt)||!(attempt.submitReason==="manual"||attempt.submitReason==="timeout")||!("submittedAt" in attempt)||!integer(attempt.submittedAt,attempt.startedAt)||
             (attempt.deadlineAt!==null&&attempt.submittedAt>attempt.deadlineAt)||
             (attempt.submitReason==="timeout"&&attempt.submittedAt!==attempt.deadlineAt))throw new Error("Invalid submitted exam.");
         return attempt as ExamAttempt;
@@ -151,13 +151,14 @@ export function topicEvidence(state:ExamState):TopicEvidence[]{
     const latest=latestEvidence(state);
     return state.topics.map(topic=>{
         const questions=state.questions.filter(q=>q.topicId===topic.id);
-        const result:TopicEvidence={topic,total:questions.length,attempted:0,objectiveAnswered:0,objectiveCorrect:0,writtenAssessed:0,writtenCorrect:0,retryCount:0,unanswered:0,untested:0};
+        const result:TopicEvidence={topic,total:questions.length,attempted:0,objectiveAnswered:0,objectiveCorrect:0,writtenAssessed:0,writtenCorrect:0,retryCount:0,unanswered:0,untested:0,ungraded:0};
         for(const q of questions){
             const evidence=latest.get(questionKey(q));
             if(!evidence){result.untested++;continue;}
             if(evidence.outcome==="unanswered")result.unanswered++;
             else result.attempted++;
             if(needsRetry(evidence.outcome))result.retryCount++;
+            if(evidence.outcome==="ungraded")result.ungraded++;
             if(q.kind==="mcq"&&evidence.outcome!=="unanswered"){
                 result.objectiveAnswered++;if(evidence.outcome==="correct")result.objectiveCorrect++;
             }else if(q.kind==="written"&&validRating(evidence.outcome)){
@@ -171,7 +172,7 @@ export function subjectSignals(state:ExamState):ExamSubjectSignal[]{
     const topics=topicEvidence(state);
     return [...new Set(topics.map(t=>t.topic.subjectId))].map(subjectId=>{
         const list=topics.filter(t=>t.topic.subjectId===subjectId);
-        const ranked=list.filter(t=>t.retryCount>0||t.untested>0).sort((a,b)=>b.retryCount-a.retryCount||b.untested-a.untested||a.topic.title.localeCompare(b.topic.title));
+        const ranked=list.filter(t=>t.retryCount>0||t.untested>0||t.ungraded>0).sort((a,b)=>b.retryCount-a.retryCount||(b.untested+b.ungraded)-(a.untested+a.ungraded)||a.topic.title.localeCompare(b.topic.title));
         const recommended=ranked[0];
         return {subjectId,answered:list.reduce((n,t)=>n+t.objectiveAnswered,0),correct:list.reduce((n,t)=>n+t.objectiveCorrect,0),
             retryCount:list.reduce((n,t)=>n+t.retryCount,0),topicId:recommended?.topic.id??null,topicTitle:recommended?.topic.title??null,
@@ -260,4 +261,9 @@ export function rateSubmittedWritten(state:ExamState,id:string,key:string,rating
     const item=itemByKey(attempt,key),response=responseFor(attempt,item);
     if(item.kind!=="written"||response.answer===null||!validRating(rating))throw new Error("Only answered written questions may be self-assessed.");
     return {...state,attempts:state.attempts.map(a=>a.id===id?{...a,responses:{...a.responses,[key]:{...response,rating}}}:a)};
+}
+
+const sourceNames:Record<SourceKind,string>={original:"Original",pyq:"Previous-year",reference:"Reference"};
+export function sourceText(q:Pick<ExamQuestion,"sourceKind"|"sourceLabel"|"year">):string{
+    return [sourceNames[q.sourceKind],q.year,q.sourceLabel].filter(Boolean).join(" · ");
 }
