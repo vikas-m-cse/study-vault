@@ -33,7 +33,7 @@ export function parseQuestionImport(raw:string,topic:Topic,makeId:()=>string=()=
         };
         const candidate=item.kind==="written"?{...base,kind:"written",expectedAnswer:item.expectedAnswer}:
             {...base,kind:item.kind??"mcq",choices:item.choices,correctIndex:item.correctIndex,marks:item.marks??1,penalty:item.penalty??0};
-        try{assertQuestion(candidate);}catch(error){throw new Error(`Question ${index+1}: ${error instanceof Error?error.message:"Invalid question."}`);}
+        try{assertQuestion(candidate);}catch(error){throw new Error(`Question ${index+1}: ${error instanceof Error?error.message:"Invalid question."}`,{cause:error});}
         return candidate;
     });
 }
