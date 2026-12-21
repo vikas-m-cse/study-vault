@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 
 import { useState } from "react";
+import { isPdfResource } from "./services/documentCore";
 import type { Resource } from "./types/resource";
 import type { Subject } from "./Subjects";
 import { NoteViewer } from "./components/NoteViewer";
@@ -21,6 +22,7 @@ type DashboardProps = {
     resources: Resource[];
     subjects: Subject[];
     onAddResource: () => void;
+    onOpenPdf?: (id:string)=>void;
     onOpenReview: () => void;
     onOpenPlanner?: () => void;
 };
@@ -34,6 +36,7 @@ export default function Dashboard({
     resources,
     subjects,
     onAddResource,
+    onOpenPdf,
     onOpenReview,
     onOpenPlanner,
 }: DashboardProps) {
@@ -43,6 +46,7 @@ export default function Dashboard({
     const [revisionEntries] = useState<RevisionEntry[]>(getRecentRevisionEntries);
 
     const openResource = (resource: Resource) => {
+        if (isPdfResource(resource)&&onOpenPdf) {onOpenPdf(resource.id);return;}
         if (resource.type === "Note") {
             setViewingNote(resource);
             return;

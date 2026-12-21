@@ -25,18 +25,8 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - name: Install dependencies and reconcile the lockfile
-        run: npm install --no-audit --no-fund
-      - name: Capture reconciled lock entries
-        run: |
-          node --input-type=module <<'NODE'
-          import fs from 'node:fs';
-          import {execFileSync} from 'node:child_process';
-          const before=JSON.parse(execFileSync('git',['show','HEAD:package-lock.json'],{encoding:'utf8'}));
-          const after=JSON.parse(fs.readFileSync('package-lock.json','utf8'));
-          for(const [key,value] of Object.entries(after.packages)) if(JSON.stringify(before.packages[key])!==JSON.stringify(value)) console.log('LOCK_ENTRY '+JSON.stringify([key,value]));
-          for(const key of Object.keys(before.packages)) if(!Object.hasOwn(after.packages,key)) console.log('LOCK_REMOVE '+JSON.stringify(key));
-          NODE
+      - name: Install locked dependencies and reconcile the lockfile
+        run: npm ci --no-audit --no-fund
       - name: Type-check and build
         run: npm run build
       - name: Run tests

@@ -1,5 +1,5 @@
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react";
 import type { Session } from "@supabase/supabase-js";
 import AuthScreen from "./components/AuthScreen";
 import WorkspaceGate from "./components/WorkspaceGate";
@@ -26,6 +26,9 @@ import DailyTimetable from "./DailyTimetable";
 import AdaptivePlanner from "./AdaptivePlanner";
 import ExamPrep from "./ExamPrep";
 import Knowledge from "./Knowledge";
+import type { PdfFocus, PdfSourceRef } from "./types/document";
+import { isPdfResource } from "./services/documentCore";
+const Documents=lazy(()=>import("./Documents"));
 import FocusCockpit from "./FocusCockpit";
 import BackupCenter from "./components/BackupCenter";
 import CloudConflictCenter from "./components/CloudConflictCenter";
@@ -296,6 +299,7 @@ function WorkspaceApp({ session }: { session: Session }) {
     }, []);
 
     const [activePage, setActivePage] = useState("Dashboard");
+    const [documentFocus,setDocumentFocus]=useState<PdfFocus|null>(null);
     const [knowledgeFocus,setKnowledgeFocus]=useState<string|null>(null);
     const [examFocus,setExamFocus]=useState<{subjectId:number;topicId:string}|null>(null);
     const [reviewNoteId, setReviewNoteId] = useState<string | null>(null);
@@ -304,6 +308,7 @@ function WorkspaceApp({ session }: { session: Session }) {
     const navigate = useCallback((page: string) => {
         if (page === activePage) return;
 
+        if (page !== "Documents") setDocumentFocus(null);
         if (page !== "Knowledge") setKnowledgeFocus(null);
         if (page !== "Exam Prep") setExamFocus(null);
         if (page !== "Review") { setPlannedReviewIds(null); setReviewNoteId(null); }
@@ -330,6 +335,9 @@ function WorkspaceApp({ session }: { session: Session }) {
         () => storageAvailable ? null : []
     );
 
+    const openPdf=useCallback((id:string,source?:PdfSourceRef)=>{setResourceTargetId(null);setDocumentFocus({resourceId:id,page:source?.page,source});navigate("Documents");},[navigate]);
+    const openMaterial=useCallback((id:string)=>{const resource=resources?.find(r=>r.id===id);if(resource&&isPdfResource(resource))openPdf(id);else{setResourceTargetId(id);navigate("My Resources");}},[resources,openPdf,navigate]);
+    const openDocumentSource=useCallback((source:PdfSourceRef)=>openPdf(source.resourceId,source),[openPdf]);
     const [isAddResourceOpen, setIsAddResourceOpen] = useState(false);
     const [editingResource, setEditingResource] = useState<Resource | null>(null);
     const [storageError, setStorageError] = useState<string | null>(
@@ -469,6 +477,7 @@ function WorkspaceApp({ session }: { session: Session }) {
     const handleOpenTimetableResource = useCallback((id: string) => {
         const resource = resources?.find((item) => item.id === id);
         if (!resource) return;
+        if (isPdfResource(resource)) { openPdf(id); return; }
 
         // Open files and external links directly in the user gesture so the
         // browser does not treat the new tab as a popup. Notes open in-app.
@@ -485,7 +494,7 @@ function WorkspaceApp({ session }: { session: Session }) {
 
         setResourceTargetId(id);
         navigate("My Resources");
-    }, [resources, navigate]);
+    }, [resources, navigate, openPdf]);
 
     const handleDeleteResource = useCallback(async (id: string) => {
         if (!isStorageAvailable()) {
@@ -536,8 +545,7 @@ function WorkspaceApp({ session }: { session: Session }) {
             setNotesTarget(result.legacy ? { noteId: result.id } : { noteId: result.id });
             navigate("Notes");
         } else if (result.type === "Resource") {
-            setResourceTargetId(result.id);
-            navigate("My Resources");
+            openMaterial(result.id);
         } else if (result.type === "Subject") {
             setSubjectTargetId(Number(result.id));
             navigate("Subjects");
@@ -545,7 +553,7 @@ function WorkspaceApp({ session }: { session: Session }) {
             setNotesTarget({ folderId: result.id });
             navigate("Notes");
         }
-    }, [navigate]);
+    }, [navigate,openMaterial]);
 
     // -----------------------------------------------------------------------
     // Loading guard — show nothing until IndexedDB data is ready
@@ -606,6 +614,7 @@ function WorkspaceApp({ session }: { session: Session }) {
                             onAddResource={handleAddResource}
                             onOpenReview={() => { setReviewNoteId(null); setPlannedReviewIds(null); navigate("Review"); }}
                             onOpenPlanner={() => navigate("Study Planner")}
+                            onOpenPdf={openPdf}
                         />
                     ) : activePage === "Study Planner" ? (
                         <AdaptivePlanner subjects={subjects}
@@ -615,7 +624,9 @@ function WorkspaceApp({ session }: { session: Session }) {
                             onOpenFocus={() => navigate("Focus Cockpit")}
                             onOpenExamTopic={(subjectId,topicId)=>{setExamFocus({subjectId,topicId});navigate("Exam Prep");}} />
                     ) : activePage === "Exam Prep" ? (
-                        <ExamPrep subjects={subjects} resources={resources} focusSubjectId={examFocus?.subjectId??null} focusTopicId={examFocus?.topicId??null} onOpenNote={(id)=>{setNotesTarget({noteId:id});navigate("Notes");}} onOpenResource={(id)=>{setResourceTargetId(id);navigate("My Resources");}} onOpenPlanner={()=>navigate("Study Planner")}/>
+                        <ExamPrep subjects={subjects} resources={resources} focusSubjectId={examFocus?.subjectId??null} focusTopicId={examFocus?.topicId??null} onOpenNote={(id)=>{setNotesTarget({noteId:id});navigate("Notes");}} onOpenResource={openMaterial} onOpenDocumentSource={openDocumentSource} onOpenPlanner={()=>navigate("Study Planner")}/>
+                    ) : activePage === "Documents" ? (
+                        <Suspense fallback={<p role="status">Loading document reader…</p>}><Documents key={JSON.stringify(documentFocus)} resources={resources} subjects={subjects} focus={documentFocus} onOpenNote={id=>{setNotesTarget({noteId:id});navigate("Notes");}} onOpenExam={()=>navigate("Exam Prep")} onOpenResources={()=>navigate("My Resources")}/></Suspense>
                     ) : activePage === "Knowledge" ? (
                         <Knowledge subjects={subjects} focusNoteId={knowledgeFocus} onOpenNote={id=>{setNotesTarget({noteId:id});navigate("Notes");}} onOpenReview={id=>{setPlannedReviewIds(null);setReviewNoteId(id);navigate("Review");}}/>
                     ) : activePage === "Subjects" ? (
@@ -624,7 +635,7 @@ function WorkspaceApp({ session }: { session: Session }) {
                             setSubjects={handleSetSubjects}
                             resources={resources}
                             focusSubjectId={subjectTargetId}
-                            onOpenResource={(id) => { setResourceTargetId(id); navigate("My Resources"); }}
+                            onOpenResource={openMaterial}
                             onOpenNote={(id) => { setNotesTarget({ noteId: id }); navigate("Notes"); }}
                         />
                     ) : activePage === "My Resources" ? (
@@ -635,6 +646,7 @@ function WorkspaceApp({ session }: { session: Session }) {
                             onEditResource={handleEditResource}
                             onDeleteResource={handleDeleteResource}
                             focusResourceId={resourceTargetId}
+                            onOpenPdf={openPdf}
                         />
                     ) : activePage === "Notes" ? (
                         <Notes
@@ -643,6 +655,7 @@ function WorkspaceApp({ session }: { session: Session }) {
                             subjects={subjects}
                             openNoteId={notesTarget?.noteId}
                             openFolderId={notesTarget?.folderId}
+                            onOpenDocumentSource={openDocumentSource}
                             onOpenKnowledge={(noteId)=>{setKnowledgeFocus(noteId);navigate("Knowledge");}}
                             onOpenReview={(noteId) => {
                                 setPlannedReviewIds(null);
@@ -656,6 +669,7 @@ function WorkspaceApp({ session }: { session: Session }) {
                             resources={resources}
                             subjects={subjects}
                             initialFilter="favourites"
+                            onOpenDocumentSource={openDocumentSource}
                         />
                      ) : activePage === "Progress" ? (
                         <Progress subjects={subjects} onOpenReview={() => navigate("Review")} />

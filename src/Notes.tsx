@@ -1,3 +1,4 @@
+import type { PdfSourceRef } from "./types/document";
 import { markLocalDraft, finishLocalDraft } from "./services/localDraftGuard";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -49,6 +50,7 @@ type NotesProps = {
     openFolderId?: string;
     initialFilter?: NotesFilter;
     onOpenReview?: (noteId: string) => void;
+    onOpenDocumentSource?: (source:PdfSourceRef)=>void;
     onOpenKnowledge?: (noteId: string) => void;
 };
 
@@ -81,7 +83,7 @@ function noteMatchesSearch(note: Note, search: string): boolean {
     );
 }
 
-export default function Notes({ resources, subjects, openNoteId, openFolderId, initialFilter = "all", onOpenReview, onOpenKnowledge }: NotesProps) {
+export default function Notes({ resources, subjects, openNoteId, openFolderId, initialFilter = "all", onOpenReview, onOpenKnowledge, onOpenDocumentSource }: NotesProps) {
     const [notes, setNotes] = useState<Note[]>([]);
     const [folders, setFolders] = useState<NoteFolder[]>([]);
     const [drafts, setDrafts] = useState<Drafts>({});
@@ -741,6 +743,7 @@ export default function Notes({ resources, subjects, openNoteId, openFolderId, i
                                     </div>
                                 )}
                                 {selectedRecord?.legacy && readingMode && <p className="notes-reading-hint">Read-only resource note</p>}
+                                {!selectedRecord?.legacy&&Boolean(selectedNote.documentSources?.length)&&<section className="doc-note-sources" aria-label="Document sources"><h3>Document sources</h3>{selectedNote.documentSources?.map((source,i)=><button type="button" className="doc-source-link" key={source.fileHash+":"+source.page+":"+i} disabled={!onOpenDocumentSource} onClick={()=>onOpenDocumentSource?.(source)}><b>{source.title} · Page {source.page}</b><span>Revision {source.fileHash.slice(0,12)} · Open source passage</span></button>)}</section>}
                                 <NoteEditor
                                     key={`${selectedNote.id}-${selectedRecord?.legacy ? "legacy" : "editable"}`}
                                     content={selectedNote.content}

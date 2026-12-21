@@ -1,3 +1,4 @@
+import type { PdfSourceRef } from "../types/document";
 import { useState, type FormEvent } from "react";
 import { Clock3, Flag, ArrowRight, ArrowLeft } from "lucide-react";
 import { answerQuestion, eligibleQuestions, MAX_ANSWER_LENGTH, MAX_SESSION_QUESTIONS, mistakeQueue, moveQuestion, outcome, questionKey, ratePracticeWritten, rateSubmittedWritten, responseFor, revealPracticeFeedback, scoreAttempt, sourceText, toggleFlag, type ExamItem, type ExamSession, type ExamState, type Rating, type Response, type SessionConfig, type SourceKind } from "../services/examCore";
@@ -62,7 +63,7 @@ export function ActiveExamSession({session,now,update,onSubmit}:{session:ExamSes
     </section>;
 }
 
-export function ExamResults({state,selectedId,onSelect,update,onRetry}:{state:ExamState;selectedId:string|null;onSelect:(id:string)=>void;update:ExamUpdate;onRetry:(items:ExamItem[])=>void}){
+export function ExamResults({state,selectedId,onSelect,update,onRetry,onOpenSource}:{state:ExamState;selectedId:string|null;onSelect:(id:string)=>void;update:ExamUpdate;onRetry:(items:ExamItem[])=>void;onOpenSource?:(source:PdfSourceRef)=>void}){
     const attempt=state.attempts.find(a=>a.id===selectedId)??state.attempts.at(-1);
     if(!attempt)return <section className="ex-panel"><h2>No results yet</h2><p className="ex-muted">Complete a practice session or mock exam to see your results.</p></section>;
     const metrics=scoreAttempt(attempt);
@@ -71,7 +72,7 @@ export function ExamResults({state,selectedId,onSelect,update,onRetry}:{state:Ex
         <label className="ex-written">Attempt history<select value={attempt.id} onChange={e=>onSelect(e.target.value)}>{[...state.attempts].reverse().map(a=><option key={a.id} value={a.id}>{a.title} · {new Date(a.submittedAt).toLocaleString()}</option>)}</select></label>
         <div className="ex-score-grid"><div><span>Objective score</span><strong>{metrics.objective.max?metrics.objective.score+" / "+metrics.objective.max:"No MCQs"}</strong><p>{metrics.objective.correct} correct · {metrics.objective.incorrect} incorrect · {metrics.objective.unanswered} blank</p></div><div><span>Written · self-assessed</span><strong>{metrics.written.correct} correct</strong><p>{metrics.written.partial} partial · {metrics.written.incorrect} incorrect · {metrics.written.unanswered} blank · {metrics.written.ungraded} ungraded</p></div></div>
         <div className="ex-actions"><button type="button" className="ex-primary" disabled={retry.length===0||Boolean(state.active)} onClick={()=>onRetry(retry)}>Retry {retry.length} missed questions</button></div>
-        <h3>Question breakdown</h3>{attempt.items.map((item,index)=>{const key=questionKey(item),response=responseFor(attempt,item);return <details key={key} className="ex-result"><summary><span>{index+1}. {item.prompt}</span><b className={"ex-outcome ex-"+outcome(item,response)}>{names[outcome(item,response)]}</b></summary><div className="ex-result-body"><p className="ex-muted">{item.chapter} / {item.topicTitle} · {sourceText(item)} · version {item.revision}</p><p><b>Your answer:</b> {response.answer===null?"Not answered":item.kind==="mcq"?item.choices[Number(response.answer)]:String(response.answer)}</p><Feedback item={item} response={response} onRate={r=>update(s=>rateSubmittedWritten(s,attempt.id,key,r))}/></div></details>;})}
+        <h3>Question breakdown</h3>{attempt.items.map((item,index)=>{const key=questionKey(item),response=responseFor(attempt,item);return <details key={key} className="ex-result"><summary><span>{index+1}. {item.prompt}</span><b className={"ex-outcome ex-"+outcome(item,response)}>{names[outcome(item,response)]}</b></summary><div className="ex-result-body"><p className="ex-muted">{item.chapter} / {item.topicTitle} · {sourceText(item)} · version {item.revision}</p>{item.documentSource&&onOpenSource&&<button type="button" className="ex-link" onClick={()=>onOpenSource(item.documentSource!)}>Open PDF source · Page {item.documentSource.page}</button>}<p><b>Your answer:</b> {response.answer===null?"Not answered":item.kind==="mcq"?item.choices[Number(response.answer)]:String(response.answer)}</p><Feedback item={item} response={response} onRate={r=>update(s=>rateSubmittedWritten(s,attempt.id,key,r))}/></div></details>;})}
     </section>;
 }
 

@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 
 import { useCallback, useEffect, useState } from "react";
+import { isPdfResource } from "./services/documentCore";
 import type { Resource } from "./types/resource";
 import type { Subject } from "./Subjects";
 import { NoteViewer } from "./components/NoteViewer";
@@ -22,6 +23,7 @@ type ResourcesProps = {
     resources: Resource[];
     subjects: Subject[];
     onAddResource: () => void;
+    onOpenPdf?: (id:string)=>void;
     onEditResource: (resource: Resource) => void;
     onDeleteResource: (id: string) => Promise<void>;
     focusResourceId?: string | null;
@@ -44,6 +46,7 @@ export default function Resources({
     resources,
     subjects,
     onAddResource,
+    onOpenPdf,
     onEditResource,
     onDeleteResource,
     focusResourceId = null,
@@ -73,6 +76,7 @@ export default function Resources({
     });
 
     const openResource = useCallback((resource: Resource) => {
+        if (isPdfResource(resource)&&onOpenPdf) {onOpenPdf(resource.id);return;}
         if (resource.type === "Note") {
             setViewingNote(resource);
             return;
@@ -96,7 +100,7 @@ export default function Resources({
             "The original file is not available in this session. " +
             "Please re-upload the file by editing the resource."
         );
-    }, []);
+    }, [onOpenPdf]);
 
     useEffect(() => {
         if (!focusResourceId) return;

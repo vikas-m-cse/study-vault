@@ -59,10 +59,9 @@ export function renderPdfPage(doc:PdfDocument,pageNumber:number,zoom:number,host
         const textLayer=document.createElement("div");textLayer.className="textLayer doc-text-layer";textLayer.style.width=viewport.width+"px";textLayer.style.height=viewport.height+"px";
         frame.append(canvas,textLayer);host.replaceChildren(frame);
         renderTask=page.render({canvas,viewport,transform:ratio===1?undefined:[ratio,0,0,ratio,0,0],annotationMode:AnnotationMode.DISABLE});
-        const content=await page.getTextContent();const model=extractPageText(content.items.filter(item=>"str" in item));
-        await renderTask.promise;
+        const [content]=await Promise.all([page.getTextContent(),renderTask.promise]);const model=extractPageText(content.items.filter(item=>"str" in item));
         if(canceled)throw new DOMException("Page render canceled","AbortError");
-        let divs:HTMLElement[]=[],visualSelection=false;
+        let divs:HTMLElement[],visualSelection:boolean;
         try{
             layer=new TextLayer({textContentSource:content,container:textLayer,viewport});await layer.render();
             if(canceled)throw new DOMException("Page render canceled","AbortError");

@@ -1,3 +1,4 @@
+import type { PdfSourceRef } from "./types/document";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowRight, ClipboardList } from "lucide-react";
 import type { Subject } from "./Subjects";
@@ -12,10 +13,10 @@ import "./exam-prep.css";
 
 const tabs=["Syllabus","Question bank","Practice","Mistakes","Results"] as const;
 type Tab=typeof tabs[number];
-type Props={subjects:Subject[];resources:Resource[];focusSubjectId:number|null;focusTopicId:string|null;onOpenNote:(id:string)=>void;onOpenResource:(id:string)=>void;onOpenPlanner:()=>void};
+type Props={subjects:Subject[];resources:Resource[];focusSubjectId:number|null;focusTopicId:string|null;onOpenNote:(id:string)=>void;onOpenResource:(id:string)=>void;onOpenPlanner:()=>void;onOpenDocumentSource?:(source:PdfSourceRef)=>void};
 function initialize(){try{return {state:loadExamState(),issue:""};}catch(e){return {state:emptyExamState(),issue:e instanceof Error?e.message:"Exam preparation could not load."};}}
 
-export default function ExamPrep({subjects,resources,focusSubjectId,focusTopicId,onOpenNote,onOpenResource,onOpenPlanner}:Props){
+export default function ExamPrep({subjects,resources,focusSubjectId,focusTopicId,onOpenNote,onOpenResource,onOpenPlanner,onOpenDocumentSource}:Props){
     const [initial]=useState(initialize);
     const [state,setState]=useState(initial.state);
     const stateRef=useRef(state);
@@ -77,10 +78,10 @@ export default function ExamPrep({subjects,resources,focusSubjectId,focusTopicId
         {state.active&&tab!=="Practice"&&<div className="ex-notice"><span>{state.active.title} in progress. {state.active.deadlineAt!==null?"Your timer is still running.":"Your responses have been saved."}</span><button className="ex-primary" type="button" onClick={()=>setTab("Practice")}>Resume session</button></div>}
         <div className="ex-toolbar"><nav className="ex-tabs" aria-label="Exam preparation sections">{tabs.map(t=><button type="button" key={t} disabled={state.active?.mode==="mock"&&["Question bank","Mistakes","Results"].includes(t)} aria-pressed={t===tab} className={t===tab?"is-active":""} onClick={()=>setTab(t)}>{t}</button>)}</nav><label>Subject scope<select value={subjectFilter??""} onChange={e=>{setSubjectFilter(e.target.value?Number(e.target.value):null);setTopicId(null);}}><option value="">All subjects</option>{subjects.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label></div>
         {tab==="Syllabus"&&<SyllabusPanel state={state} subjects={subjects} notes={notes} resources={resources} subjectFilter={subjectFilter} update={update} onPractice={practiceTopic} onOpenNote={onOpenNote} onOpenResource={onOpenResource}/>}
-        {tab==="Question bank"&&<QuestionBankPanel state={state} subjects={subjects} subjectFilter={subjectFilter} update={update} onSyllabus={()=>setTab("Syllabus")}/>}
+        {tab==="Question bank"&&<QuestionBankPanel state={state} subjects={subjects} subjectFilter={subjectFilter} update={update} onSyllabus={()=>setTab("Syllabus")} onOpenSource={onOpenDocumentSource}/>}
         {tab==="Practice"&&(state.active?<ActiveExamSession session={state.active} now={now} update={update} onSubmit={submit}/>:<PracticeSetup key={String(subjectFilter)+":"+String(topicId)} state={state} subjectFilter={subjectFilter} focusTopicId={topicId} onStart={start}/>)}
         {tab==="Mistakes"&&<MistakePanel state={state} subjectFilter={subjectFilter} onRetry={retry}/>}
-        {tab==="Results"&&<ExamResults state={state} selectedId={selectedId} onSelect={setSelectedId} update={update} onRetry={retry}/>}
+        {tab==="Results"&&<ExamResults state={state} selectedId={selectedId} onSelect={setSelectedId} update={update} onRetry={retry} onOpenSource={onOpenDocumentSource}/>}
         </>}
     </main>;
 }

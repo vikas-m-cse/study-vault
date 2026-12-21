@@ -1,3 +1,4 @@
+import type { PdfSourceRef } from "../types/document";
 import { useMemo, useState, type FormEvent } from "react";
 import { ArrowRight, BookOpen, FileText, Plus, Search, Upload } from "lucide-react";
 import type { Subject } from "../Subjects";
@@ -89,7 +90,7 @@ function QuestionForm({initial,topics,onSave,onClose}:{initial:ExamQuestion|null
         e.preventDefault();try{
             const topic=topics.find(t=>t.id===topicId);
             if(!topic)throw new Error("Choose an available topic.");
-            const base={id:initial?.id??crypto.randomUUID(),revision:initial?.revision??1,topicId,subjectId:topic.subjectId,prompt:prompt.trim(),explanation:explanation.trim(),sourceKind,sourceLabel:sourceLabel.trim(),year:year?Number(year):null};
+            const base={id:initial?.id??crypto.randomUUID(),revision:initial?.revision??1,topicId,subjectId:topic.subjectId,prompt:prompt.trim(),explanation:explanation.trim(),sourceKind,sourceLabel:sourceLabel.trim(),year:year?Number(year):null,...(initial?.documentSource?{documentSource:initial.documentSource}:{})};
             const q:ExamQuestion=kind==="mcq"?{...base,kind,choices:options,correctIndex:Number(correctIndex),marks:Number(marks),penalty:Number(penalty)}:{...base,kind,expectedAnswer:expected.trim()};
             assertQuestion(q);if(onSave(q))onClose();
         }catch(reason){setError(reason instanceof Error?reason.message:"Invalid question.");}
@@ -128,7 +129,7 @@ function ImportForm({topics,update,onClose}:{topics:Topic[];update:ExamUpdate;on
     </div>;
 }
 
-export function QuestionBankPanel({state,subjects,subjectFilter,update,onSyllabus}:{state:ExamState;subjects:Subject[];subjectFilter:number|null;update:ExamUpdate;onSyllabus:()=>void}){
+export function QuestionBankPanel({state,subjects,subjectFilter,update,onSyllabus,onOpenSource}:{state:ExamState;subjects:Subject[];subjectFilter:number|null;update:ExamUpdate;onSyllabus:()=>void;onOpenSource?:(source:PdfSourceRef)=>void}){
     const [editing,setEditing]=useState<ExamQuestion|null|undefined>(undefined);
     const [importing,setImporting]=useState(false);
     const [query,setQuery]=useState("");
@@ -150,7 +151,7 @@ export function QuestionBankPanel({state,subjects,subjectFilter,update,onSyllabu
         <div className="ex-list">{questions.map(q=><article key={q.id} className="ex-item">
             <div className="ex-item-head"><div><small>{state.topics.find(t=>t.id===q.topicId)?.title??"Removed topic"} · {q.kind==="mcq"?"MCQ":"Written"} · Revision {q.revision}</small><h3>{q.prompt}</h3></div></div>
             <p className="ex-muted">{sourceText(q)}{q.kind==="mcq"?` · +${q.marks} / −${q.penalty} marks`:" · Self-assessed"}</p>
-            <div className="ex-actions"><button type="button" className="ex-button" disabled={!topics.some(t=>t.id===q.topicId)} onClick={()=>{setImporting(false);setEditing(q);}}>Edit</button><button type="button" className="ex-text" onClick={()=>{if(window.confirm("Remove this question from the bank? Existing sessions and results keep their saved copy."))update(current=>removeQuestion(current,q.id));}}>Remove</button></div>
+            <div className="ex-actions">{q.documentSource&&onOpenSource&&<button type="button" className="ex-link" onClick={()=>onOpenSource(q.documentSource!)}><FileText size={14}/> Open PDF source</button>}<button type="button" className="ex-button" disabled={!topics.some(t=>t.id===q.topicId)} onClick={()=>{setImporting(false);setEditing(q);}}>Edit</button><button type="button" className="ex-text" onClick={()=>{if(window.confirm("Remove this question from the bank? Existing sessions and results keep their saved copy."))update(current=>removeQuestion(current,q.id));}}>Remove</button></div>
         </article>)}</div>
     </section>;
 }

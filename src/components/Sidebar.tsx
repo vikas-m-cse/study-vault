@@ -11,6 +11,7 @@ import {
     CalendarCheck,
     ClipboardList,
     Network,
+    FileSearch,
     Timer,
     Settings,
     Library,
@@ -33,6 +34,10 @@ const navigationItems = [
     {
         label: "My Resources",
         icon: FolderOpen,
+    },
+    {
+        label: "Documents",
+        icon: FileSearch,
     },
     {
         label: "Notes",

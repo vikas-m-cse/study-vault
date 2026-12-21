@@ -6,7 +6,7 @@ import { isPdfSourceRef, sourceLabel } from "./documentCore";
 import { plainTextToTipTapDocument } from "./noteSerialization";
 export function passageNote(source:PdfSourceRef,noteTitle:string,subjectId:number|undefined,id:string,now:string):Note{
     if(!isPdfSourceRef(source)||!noteTitle.trim()||noteTitle.length>160)throw new Error("Enter a valid note title.");
-    const body=source.anchor.exact+"\n\nSource: "+source.title+" — page "+source.page+"\nFile revision: "+source.fileHash;
+    const body=source.anchor.exact;
     return {id,title:noteTitle.trim(),content:plainTextToTipTapDocument(body),plainText:body,subjectId,tags:[],pinned:false,favourite:false,status:"active",createdAt:now,updatedAt:now,linkedNoteIds:[],documentSources:[source]};
 }
 export function passageQuestion(source:PdfSourceRef,topic:Topic,prompt:string,id:string):ExamQuestion{

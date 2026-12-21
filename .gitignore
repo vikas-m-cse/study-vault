@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Local PDF.js runtime assets (copied at build time)
+/public/pdf-assets/
