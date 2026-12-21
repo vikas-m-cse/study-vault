@@ -1,3 +1,4 @@
+import { workspaceStorage } from "../services/workspaceScope";
 import { useEffect, useRef, useState } from "react";
 import {
     BookOpen, CalendarDays, FilePlus2, Grip, Search, Timer, X, ChevronRight, StickyNote,
@@ -36,7 +37,7 @@ export default function StudyVaultToolbar({ activePage, onNavigate, onAddResourc
     const [expanded, setExpanded] = useState(false);
     const [position, setPosition] = useState<Position>(() => {
         try {
-            const saved = localStorage.getItem(STORAGE_KEY);
+            const saved = workspaceStorage.getItem(STORAGE_KEY);
             if (saved) return JSON.parse(saved) as Position;
         } catch { /* use the default position */ }
         return { x: typeof window === "undefined" ? 24 : window.innerWidth - 78, y: 180 };
@@ -52,7 +53,7 @@ export default function StudyVaultToolbar({ activePage, onNavigate, onAddResourc
     }, []);
 
     useEffect(() => {
-        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(position)); } catch { /* position remains usable for this session */ }
+        try { workspaceStorage.setItem(STORAGE_KEY, JSON.stringify(position)); } catch { /* position remains usable for this session */ }
     }, [position]);
 
     const onPointerDown = (event: React.PointerEvent<HTMLButtonElement>) => {
