@@ -9,7 +9,9 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "predev": "node scripts/prepare-pdf-assets.mjs",
+    "prebuild": "node scripts/prepare-pdf-assets.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.76.1",
@@ -28,7 +30,8 @@
     "lucide-react": "^1.49.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
-    "motion": "^14.0.0"
+    "motion": "^14.0.0",
+    "pdfjs-dist": "6.5.438"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

@@ -1,3 +1,5 @@
+import { isPdfSourceRef } from "./documentCore";
+import type { PdfSourceRef } from "../types/document";
 /** Local, deterministic exam and practice workflows. Scores are derived from immutable question snapshots. */
 export type TopicStatus="not-started"|"studying"|"covered";
 export type SourceKind="original"|"pyq"|"reference";
@@ -5,7 +7,7 @@ export type ExamMode="practice"|"mock";
 export type Rating="correct"|"partial"|"incorrect";
 export type Outcome=Rating|"unanswered"|"ungraded";
 export type Topic={id:string;subjectId:number;chapter:string;title:string;status:TopicStatus;noteId:string|null;resourceId:string|null};
-type QuestionBase={id:string;revision:number;topicId:string;subjectId:number;prompt:string;explanation:string;sourceKind:SourceKind;sourceLabel:string;year:number|null};
+type QuestionBase={id:string;revision:number;topicId:string;subjectId:number;prompt:string;explanation:string;sourceKind:SourceKind;sourceLabel:string;year:number|null;documentSource?:PdfSourceRef};
 export type ExamQuestion=QuestionBase&({kind:"mcq";choices:string[];correctIndex:number;marks:number;penalty:number}|{kind:"written";expectedAnswer:string});
 export type ExamItem=ExamQuestion&{topicTitle:string;chapter:string};
 export type Response={answer:number|string|null;checked:boolean;rating?:Rating};
@@ -37,6 +39,7 @@ export function assertQuestion(v:unknown):asserts v is ExamQuestion{
     if(!obj(v)||!validId(v.id)||!integer(v.revision,1)||!validId(v.topicId)||!integer(v.subjectId,Number.MIN_SAFE_INTEGER)||!string(v.prompt,1,2000)||
         !string(v.explanation,0,4000)||!(v.sourceKind==="original"||v.sourceKind==="pyq"||v.sourceKind==="reference")||!string(v.sourceLabel,0,240)||
         !(v.year===null||integer(v.year,1900,2100)))throw new Error("A question has invalid identity, source, or text.");
+    if(v.documentSource!==undefined&&!isPdfSourceRef(v.documentSource))throw new Error("Invalid PDF question source.");
     if(v.sourceKind==="pyq"&&v.year===null&&!v.sourceLabel.trim())throw new Error("A previous-year question needs a year or source reference.");
     if(v.kind==="mcq"){
         if(!Array.isArray(v.choices)||v.choices.length<2||v.choices.length>6||!v.choices.every(choice=>string(choice,1,500))||
