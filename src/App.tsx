@@ -60,6 +60,7 @@ import {
     restoreCloudWorkspaceToLocal,
     mergeCloudWorkspaceToLocal,
 } from "./services/cloudRestore";
+import { checkCloudReadiness, type CloudReadiness } from "./services/cloudSync";
 import { syncSubjectChanges, syncResource, syncResourceDeletion, flushPendingCloudSync, getPendingCloudChanges, SYNC_QUEUE_EVENT } from "./services/cloudAutoSync";
 
 // ---------------------------------------------------------------------------
@@ -203,6 +204,7 @@ function WorkspaceApp({ session }: { session: Session }) {
     const [conflictCount,setConflictCount]=useState(0);
     const [queueIssue,setQueueIssue]=useState("");
     const [syncing,setSyncing]=useState(false);
+    const [cloudReadiness,setCloudReadiness]=useState<CloudReadiness>("checking");
     const retryBusy=useRef(false);
     const [isConflictCenterOpen, setIsConflictCenterOpen] = useState(false);
     const [shouldPersistSubjects, setShouldPersistSubjects] = useState(false);
@@ -216,7 +218,10 @@ function WorkspaceApp({ session }: { session: Session }) {
     const retryPending=useCallback(()=>{
         if(!supabase||retryBusy.current||!navigator.onLine){refreshQueue();return;}
         retryBusy.current=true;setSyncing(true);
-        void flushPendingCloudSync().catch(error=>console.warn("[StudyVault] Automatic cloud retry could not run:",error)).finally(()=>{retryBusy.current=false;setSyncing(false);refreshQueue();});
+        void checkCloudReadiness().then(async readiness=>{
+            setCloudReadiness(readiness);
+            if(readiness==="ready"&&navigator.onLine)await flushPendingCloudSync();
+        }).catch(error=>console.warn("[StudyVault] Automatic cloud retry could not run:",error)).finally(()=>{retryBusy.current=false;setSyncing(false);refreshQueue();});
     },[refreshQueue]);
     // Retry when the authenticated app is open; background sync is not required or assumed.
     useEffect(()=>{
@@ -645,7 +650,7 @@ function WorkspaceApp({ session }: { session: Session }) {
             <div className="ws-content">
                 <Topbar activePage={activePage} compact={compact} navigationOpen={mobileNav} onOpenNavigation={()=>setMobileNav(true)}
                     onAddResource={handleAddResource} onOpenBackup={()=>setIsBackupOpen(true)} onOpenSearch={()=>setIsSearchOpen(true)}
-                    onOpenSettings={()=>navigate("Settings")} online={online} pending={pendingCloudChanges} conflicts={conflictCount}/>
+                    onOpenSettings={()=>navigate("Settings")} online={online} pending={pendingCloudChanges} conflicts={conflictCount} cloudReadiness={cloudReadiness}/>
                 {offlineState==="update-ready"&&<div className="ws-notice" role="status">An application update is ready. Save your work and close all StudyVault tabs before reopening.<button className="ws-link-button" type="button" onClick={()=>navigate("Settings")}>Device settings</button></div>}
                 {migrationMessage&&<div className="ws-notice" role="status">{migrationMessage}<button type="button" className="ws-link-button" onClick={()=>setMigrationMessage(null)}>Dismiss</button></div>}
                 {storageError&&<div className="ws-notice is-error" role="alert">{storageError}</div>}
@@ -741,9 +746,9 @@ function WorkspaceApp({ session }: { session: Session }) {
                             plannedReturnLabel={reviewReturnPage==="Progress"?"learning analytics":reviewReturnPage==="Dashboard"?"dashboard":"study planner"}
                         />
                     ) : activePage==="Settings" ? (
-                        <WorkspaceSettings account={session.user.email??"Signed in"} preferences={preferences} onPreferences={changePreferences} busy={migrationBusy||syncing} online={online}
+                        <WorkspaceSettings account={session.user.email??"Signed in"} preferences={preferences} onPreferences={changePreferences} busy={migrationBusy||syncing} online={online} cloudReady={cloudReadiness==="ready"}
                             onBackup={()=>setIsBackupOpen(true)} onMigrate={handleCloudMigration} onUploadMissing={handleMergeLocalToCloud} onReceiveMissing={handleMergeCloudWorkspace} onRestore={handleCloudRestore} onSignOut={handleSignOut}>
-                            <OfflineCenter pending={pendingCloudChanges} conflicts={conflictCount} syncing={syncing} queueIssue={queueIssue} onRetry={retryPending} canReview={hasWorkspaceLease()&&!migrationBusy&&!syncing} onReview={()=>{
+                            <OfflineCenter cloudReadiness={cloudReadiness} pending={pendingCloudChanges} conflicts={conflictCount} syncing={syncing} queueIssue={queueIssue} onRetry={retryPending} canReview={cloudReadiness==="ready"&&hasWorkspaceLease()&&!migrationBusy&&!syncing} onReview={()=>{
                                 if(!window.confirm("Save open edits before reviewing cloud changes and study-state checkpoints. StudyVault will reload into the synchronization screen."))return;
                                 try{openSyncReview();}catch(error){setMigrationMessage(error instanceof Error?error.message:"Could not open cloud review.");}
                             }}/>

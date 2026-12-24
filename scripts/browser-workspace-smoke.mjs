@@ -29,10 +29,15 @@ try{
     // No actual account, remote credentials or writes. All Supabase-shaped requests are intercepted.
     await context.addInitScript(({session})=>{if(location.origin==="http://127.0.0.1:4173"&&!localStorage.getItem("sb-studyvault-test-auth-token"))localStorage.setItem("sb-studyvault-test-auth-token",JSON.stringify(session));},{session});
     const cloud=new Map();
+    let legacySchema=true;
     await context.route("https://studyvault-test.supabase.co/**",async route=>{
         const headers={"access-control-allow-origin":"*","access-control-allow-methods":"GET,POST,PATCH,DELETE,OPTIONS","access-control-allow-headers":"*","content-type":"application/json"};
         if(route.request().method()==="OPTIONS"){await route.fulfill({status:204,headers});return;}
         const request=route.request(),endpoint=request.url();
+        if(legacySchema&&endpoint.includes("/rest/v1/workspace_records")&&new URL(endpoint).searchParams.get("select")?.includes("revision")){
+            await route.fulfill({status:400,headers,body:JSON.stringify({code:"42703",message:"column workspace_records.revision does not exist"})});
+            return;
+        }
         let result=endpoint.includes("/auth/v1/user")?user:[];
         if(endpoint.includes("/storage/v1/object/")&&request.method()==="POST")result={Key:new URL(endpoint).pathname.split("/storage/v1/object/")[1]};
         if(endpoint.includes("/rpc/apply_workspace_mutation")){
@@ -61,6 +66,21 @@ try{
     await page.getByRole("heading",{name:"Build knowledge that stays."}).waitFor({timeout:20000});
     await mkdir("artifacts/workspace-ux",{recursive:true});
     const dashboardReadyMs=Math.round(performance.now()-started);
+    const cloudChip=page.getByRole("button",{name:"Device and sync: Cloud setup needed"});
+    await cloudChip.waitFor({timeout:20000});
+    await cloudChip.click();
+    await page.getByRole("heading",{name:"Settings",exact:true,level:1}).waitFor();
+    await page.getByText(/Cloud setup needs an update/).waitFor();
+    assert.equal(await page.getByRole("button",{name:"Merge missing cloud records",exact:true}).isDisabled(),true);
+    assert.equal(await page.getByRole("button",{name:"Backup and restore",exact:true}).last().isEnabled(),true);
+    await page.getByRole("button",{name:/Device & sync/}).click();
+    legacySchema=false;
+    await page.getByRole("button",{name:"Check cloud & retry"}).click();
+    await page.getByRole("button",{name:"Device and sync: No pending changes"}).waitFor({timeout:20000});
+    await page.locator("button:enabled").filter({hasText:"Merge missing cloud records"}).waitFor();
+    await page.getByRole("button",{name:"Dashboard",exact:true}).click();
+    await page.getByRole("heading",{name:"Build knowledge that stays."}).waitFor();
+    console.log("Read-only legacy schema detection, local backup availability and cloud compatibility recovery passed.");
     const emitProof=async(file)=>{const encoded=(await page.screenshot({type:"jpeg",quality:58,fullPage:false,scale:"css"})).toString("base64");for(let start=0;start<encoded.length;start+=12000)console.log("VISUAL_PROOF "+file+" "+(start/12000)+" "+encoded.slice(start,start+12000));};
     const verifyReflow=async(label)=>{const size=await page.evaluate(()=>({actual:document.documentElement.scrollWidth,viewport:innerWidth,main:document.querySelectorAll("main").length}));assert.ok(size.actual<=size.viewport+1,label+": page has horizontal overflow ("+size.actual+" > "+size.viewport+")");assert.equal(size.main,1,label+": one main landmark");};
     await verifyReflow("desktop dashboard");await page.screenshot({path:"artifacts/workspace-ux/dashboard-desktop.png",fullPage:true});

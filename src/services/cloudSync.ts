@@ -52,6 +52,25 @@ async function requireAuthenticatedUser(): Promise<User> {
     return data.user;
 }
 
+export type CloudReadiness = "checking" | "ready" | "schema-update" | "unavailable";
+
+/** Read-only, account-scoped schema probe. This never writes to the cloud, fetches
+ * study content, or claims that a successful read proves mutation RPC health. */
+export async function checkCloudReadiness(): Promise<Exclude<CloudReadiness, "checking">> {
+    try {
+        const user = await requireAuthenticatedUser();
+        if (!supabase) return "unavailable";
+        const { error } = await supabase.from("workspace_records")
+            .select("revision, last_operation_id").eq("user_id", user.id).limit(1);
+        await requireAuthenticatedUser();
+        if (!error) return "ready";
+        if (error.code === "42703" || error.code === "PGRST204") return "schema-update";
+        return "unavailable";
+    } catch {
+        return "unavailable";
+    }
+}
+
 /** Read one collection for the current account, including deletion markers. */
 export async function pullWorkspaceCollection<T = unknown>(
     collection: WorkspaceCollection

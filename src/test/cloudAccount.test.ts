@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { knownCloudRevision } from "../services/cloudRevision";
 import { bindWorkspaceAccount } from "../services/workspaceScope";
-import { pullWorkspaceCollection, pushWorkspaceRecord, pushWorkspaceDeletion } from "../services/cloudSync";
+import { checkCloudReadiness, pullWorkspaceCollection, pushWorkspaceRecord, pushWorkspaceDeletion } from "../services/cloudSync";
 import { downloadResourceAttachment, uploadResourceAttachment } from "../services/attachmentSync";
 
 const mocks = vi.hoisted(() => ({
@@ -18,6 +18,31 @@ beforeEach(() => {
 });
 
 describe("cloud authorization is bound to the local workspace", () => {
+    it("does not probe the cloud when the signed-in account changed", async () => {
+        expect(await checkCloudReadiness()).toBe("unavailable");
+        expect(mocks.from).not.toHaveBeenCalled();
+        expect(mocks.rpc).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        [null, "ready"],
+        [{ code: "42703" }, "schema-update"],
+        [{ code: "PGRST204" }, "schema-update"],
+        [{ code: "42501" }, "unavailable"],
+    ] as const)("checks only revision columns, never mutating records (%j)", async (error, expected) => {
+        mocks.getUser.mockResolvedValue({ data: { user: { id: "student-A" } }, error: null });
+        const query = Object.assign(Promise.resolve({ data: [], error }), {
+            select: vi.fn(), eq: vi.fn(), limit: vi.fn(),
+        });
+        for (const method of [query.select, query.eq, query.limit]) method.mockReturnValue(query);
+        mocks.from.mockReturnValueOnce(query);
+        expect(await checkCloudReadiness()).toBe(expected);
+        expect(query.select).toHaveBeenCalledWith("revision, last_operation_id");
+        expect(query.eq).toHaveBeenCalledWith("user_id", "student-A");
+        expect(query.limit).toHaveBeenCalledWith(1);
+        expect(mocks.rpc).not.toHaveBeenCalled();
+    });
+
     it("blocks all record operations before issuing requests when the account differs", async () => {
         await expect(pullWorkspaceCollection("notes")).rejects.toThrow("account changed");
         await expect(pushWorkspaceRecord("notes", "note", {})).rejects.toThrow("account changed");
