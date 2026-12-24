@@ -1,3 +1,5 @@
+import type { PdfSourceRef } from "./types/document";
+import { markLocalDraft, finishLocalDraft } from "./services/localDraftGuard";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
     Archive,
@@ -22,6 +24,7 @@ import {
     Trash2,
     X,
 } from "lucide-react";
+import NoteConnections from "./components/NoteConnections";
 import { NoteEditor, type NoteEditorChange } from "./components/NoteEditor";
 import StudyToolsModal from "./components/StudyToolsModal";
 import type { Note, Folder as NoteFolder } from "./types/note";
@@ -47,6 +50,8 @@ type NotesProps = {
     openFolderId?: string;
     initialFilter?: NotesFilter;
     onOpenReview?: (noteId: string) => void;
+    onOpenDocumentSource?: (source:PdfSourceRef)=>void;
+    onOpenKnowledge?: (noteId: string) => void;
 };
 
 type NotesFilter = "all" | "pinned" | "favourites" | "recent" | "archived" | "trash" | `folder:${string}` | `tag:${string}`;
@@ -78,7 +83,7 @@ function noteMatchesSearch(note: Note, search: string): boolean {
     );
 }
 
-export default function Notes({ resources, subjects, openNoteId, openFolderId, initialFilter = "all", onOpenReview }: NotesProps) {
+export default function Notes({ resources, subjects, openNoteId, openFolderId, initialFilter = "all", onOpenReview, onOpenKnowledge, onOpenDocumentSource }: NotesProps) {
     const [notes, setNotes] = useState<Note[]>([]);
     const [folders, setFolders] = useState<NoteFolder[]>([]);
     const [drafts, setDrafts] = useState<Drafts>({});
@@ -234,6 +239,7 @@ export default function Notes({ resources, subjects, openNoteId, openFolderId, i
     }, [visibleRecords]);
 
     const persistDraft = useCallback((note: Note) => {
+        const token = markLocalDraft(`note:${note.id}`);
         const nextVersion = (saveVersions.current[note.id] ?? 0) + 1;
         saveVersions.current[note.id] = nextVersion;
         setSaveStates((current) => ({ ...current, [note.id]: "saving" }));
@@ -250,7 +256,9 @@ export default function Notes({ resources, subjects, openNoteId, openFolderId, i
         saveTimers.current[note.id] = window.setTimeout(async () => {
             try {
                 await updateNote(note);
-                try { await syncNote(note); } catch (syncError) { console.error("[StudyVault] Note saved locally; cloud sync failed:", syncError); }
+                const cloudSave = syncNote(note);
+                finishLocalDraft(`note:${note.id}`, token);
+                try { await cloudSave; } catch (syncError) { console.error("[StudyVault] Note saved locally; cloud sync failed:", syncError); }
                 if (saveVersions.current[note.id] !== nextVersion) return;
                 if (!mountedRef.current) return;
                 setNotes((current) => current.map((item) => item.id === note.id ? note : item));
@@ -394,9 +402,9 @@ export default function Notes({ resources, subjects, openNoteId, openFolderId, i
         <div className="notes-page">
             <div className="notes-page-heading">
                 <div>
-                    <p className="eyebrow">{filter === "favourites" ? "STUDYVAULT / FAVOURITES" : "STUDYVAULT / NOTES"}</p>
-                    <h1>{filter === "favourites" ? <>Keep what matters <em>close.</em></> : <>Give your ideas <em>room to grow.</em></>}</h1>
-                    <p className="page-description">{filter === "favourites" ? "Your favourite notes, collected in one place." : "Think clearly, connect ideas, and keep your best work close."}</p>
+                    
+                    <h1>{filter === "favourites" ? "Favourites" : "Notes"}</h1>
+                    <p className="page-description">{filter === "favourites" ? "Your favourite notes, collected in one place." : "Write, organize and connect your notes."}</p>
                 </div>
                 <div className="notes-heading-actions">
                     <button
@@ -722,7 +730,7 @@ export default function Notes({ resources, subjects, openNoteId, openFolderId, i
                                         })}
                                     />
                                 </label>
-
+                                {!selectedRecord?.legacy&&<NoteConnections key={selectedNote.id} note={selectedNote} notes={visibleRecords.filter(r=>!r.legacy).map(r=>r.note)} onUpdate={ids=>updateSelectedNote({linkedNoteIds:ids})} onOpen={id=>{setSearch("");setFilter("all");selectNote(id);}} onOpenKnowledge={onOpenKnowledge?()=>onOpenKnowledge(selectedNote.id):undefined}/>}
                                 </>
                                 )}
                                 {selectedRecord?.legacy && !readingMode && (
@@ -735,6 +743,7 @@ export default function Notes({ resources, subjects, openNoteId, openFolderId, i
                                     </div>
                                 )}
                                 {selectedRecord?.legacy && readingMode && <p className="notes-reading-hint">Read-only resource note</p>}
+                                {!selectedRecord?.legacy&&Boolean(selectedNote.documentSources?.length)&&<section className="doc-note-sources" aria-label="Document sources"><h3>Document sources</h3>{selectedNote.documentSources?.map((source,i)=><button type="button" className="doc-source-link" key={source.fileHash+":"+source.page+":"+i} disabled={!onOpenDocumentSource} onClick={()=>onOpenDocumentSource?.(source)}><b>{source.title} · Page {source.page}</b><span>Revision {source.fileHash.slice(0,12)} · Open source passage</span></button>)}</section>}
                                 <NoteEditor
                                     key={`${selectedNote.id}-${selectedRecord?.legacy ? "legacy" : "editable"}`}
                                     content={selectedNote.content}

@@ -1,3 +1,4 @@
+import type { PdfSourceRef } from "./document";
 
 export type NoteStatus = "active" | "archived" | "trash";
 
@@ -35,6 +36,7 @@ export type Note = {
     updatedAt: string;
     /** IDs of notes this note explicitly links to. */
     linkedNoteIds: string[];
+    documentSources?: PdfSourceRef[];
 };
 
 export type Folder = {

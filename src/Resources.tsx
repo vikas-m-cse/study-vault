@@ -1,3 +1,5 @@
+import { downloadAttachment,openWebResource } from "./services/resourceSafety";
+import { downloadResourceAttachment } from "./services/attachmentSync";
 
 import {
     FileText,
@@ -14,6 +16,7 @@ import {
 } from "lucide-react";
 
 import { useCallback, useEffect, useState } from "react";
+import { isPdfResource } from "./services/documentCore";
 import type { Resource } from "./types/resource";
 import type { Subject } from "./Subjects";
 import { NoteViewer } from "./components/NoteViewer";
@@ -22,6 +25,7 @@ type ResourcesProps = {
     resources: Resource[];
     subjects: Subject[];
     onAddResource: () => void;
+    onOpenPdf?: (id:string)=>void;
     onEditResource: (resource: Resource) => void;
     onDeleteResource: (id: string) => Promise<void>;
     focusResourceId?: string | null;
@@ -44,6 +48,7 @@ export default function Resources({
     resources,
     subjects,
     onAddResource,
+    onOpenPdf,
     onEditResource,
     onDeleteResource,
     focusResourceId = null,
@@ -72,39 +77,33 @@ export default function Resources({
         return matchesSearch && matchesSubject && matchesType;
     });
 
-    const openResource = useCallback((resource: Resource) => {
-        if (resource.type === "Note") {
-            setViewingNote(resource);
-            return;
-        }
+    const [retrievingId,setRetrievingId]=useState<string|null>(null);
+    const openResource=useCallback(async(resource:Resource)=>{
+        setActionError(null);
+        if(isPdfResource(resource)&&onOpenPdf){onOpenPdf(resource.id);return;}
+        if(resource.type==="Note"){setViewingNote(resource);return;}
+        try{
+            if(resource.file){downloadAttachment(resource.file,resource.file.name);return;}
+            if(resource.url){openWebResource(resource.url);return;}
+            if(resource.cloudFilePath){
+                if(retrievingId)return;
+                setRetrievingId(resource.id);
+                try{const file=await downloadResourceAttachment(resource.cloudFilePath,resource.id);downloadAttachment(file,file.name);}
+                finally{setRetrievingId(null);}
+                return;
+            }
+            setActionError("The original file is not available on this device. Edit the resource to attach it again.");
+        }catch(error){setActionError(error instanceof Error?error.message:"Could not open the resource.");}
+    },[onOpenPdf,retrievingId]);
 
-        if (resource.file) {
-            const fileUrl = URL.createObjectURL(resource.file);
-            window.open(fileUrl, "_blank", "noopener,noreferrer");
-            window.setTimeout(() => URL.revokeObjectURL(fileUrl), 60_000);
-            return;
-        }
-
-        if (resource.url) {
-            window.open(resource.url, "_blank", "noopener,noreferrer");
-            return;
-        }
-
-        // Fallback: file was not persisted (uploaded in a previous session)
-        window.alert(
-            `"${resource.title}" is a ${resource.type} resource. ` +
-            "The original file is not available in this session. " +
-            "Please re-upload the file by editing the resource."
-        );
-    }, []);
-
-    useEffect(() => {
-        if (!focusResourceId) return;
-        const resource = resources.find((item) => item.id === focusResourceId);
-        if (!resource) return;
-        const timer = window.setTimeout(() => openResource(resource), 0);
-        return () => window.clearTimeout(timer);
-    }, [focusResourceId, openResource, resources]);
+    useEffect(()=>{
+        if(!focusResourceId)return;
+        const timer=window.setTimeout(()=>{
+            const row=Array.from(document.querySelectorAll<HTMLElement>("[data-resource-id]")).find(el=>el.dataset.resourceId===focusResourceId);
+            if(row){row.focus({preventScroll:true});row.scrollIntoView?.({block:"nearest"});}
+        },0);
+        return ()=>window.clearTimeout(timer);
+    },[focusResourceId,resources]);
 
     const handleDelete = async (resource: Resource) => {
         const confirmed = window.confirm(
@@ -124,10 +123,10 @@ export default function Resources({
         <div className="resources-page">
             <div className="page-heading">
                 <div>
-                    <p className="eyebrow">STUDYVAULT / RESOURCES</p>
-                    <h1>Make space for <em>what you learn.</em></h1>
+                    
+                    <h1>My resources</h1>
                     <p className="page-description">
-                        All your learning materials, thoughtfully organised in one place.
+                        Find your PDFs, files, notes and links.
                     </p>
                 </div>
 
@@ -284,7 +283,10 @@ export default function Resources({
                                     {/* Clickable open area */}
                                     <div
                                         className="resource-row-main"
-                                        onClick={() => openResource(resource)}
+                                        onClick={() => void openResource(resource)}
+                                        data-resource-id={resource.id}
+                                        aria-label={(resource.type==="Note"||isPdfResource(resource)||resource.url?"Open ":"Download ")+resource.title}
+                                        aria-busy={retrievingId===resource.id}
                                         role="button"
                                         tabIndex={0}
                                         onKeyDown={(event) => {
@@ -293,10 +295,10 @@ export default function Resources({
                                                 event.key === " "
                                             ) {
                                                 event.preventDefault();
-                                                openResource(resource);
+                                                void openResource(resource);
                                             }
                                         }}
-                                        title="Click to open resource"
+                                        title={resource.file&&!isPdfResource(resource)?"Download attachment":"Open resource"}
                                     >
                                         <div className="resource-icon">
                                             <ResourceIcon type={resource.type} />
@@ -316,7 +318,7 @@ export default function Resources({
                                             {resource.type}
                                         </span>
 
-                                        <ExternalLink size={16} className="resource-open-icon" />
+                                        <ExternalLink size={16} className="resource-open-icon" aria-hidden="true" />
                                     </div>
 
                                     {/* Action buttons */}

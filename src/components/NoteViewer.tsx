@@ -1,3 +1,5 @@
+import { useRef } from "react";
+import { useModalFocus } from "../services/useModalFocus";
 
 import { X, FileText } from "lucide-react";
 
@@ -8,6 +10,8 @@ type NoteViewerProps = {
 };
 
 export function NoteViewer({ title, content, onClose }: NoteViewerProps) {
+    const dialogRef=useRef<HTMLDivElement>(null);
+    useModalFocus(dialogRef,onClose);
     return (
         <div
             className="resource-modal-backdrop"
@@ -15,7 +19,7 @@ export function NoteViewer({ title, content, onClose }: NoteViewerProps) {
                 if (e.target === e.currentTarget) onClose();
             }}
         >
-            <div className="note-viewer-modal" role="dialog" aria-modal="true" aria-label={title}>
+            <div ref={dialogRef} tabIndex={-1} className="note-viewer-modal" role="dialog" aria-modal="true" aria-label={title}>
                 <div className="resource-modal-heading">
                     <div style={{ display: "flex", alignItems: "center", gap: "11px" }}>
                         <div className="resource-icon" style={{ flexShrink: 0 }}>

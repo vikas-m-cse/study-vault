@@ -1,3 +1,4 @@
+import { workspaceStorage } from "./services/workspaceScope";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CalendarDays, Clock3, Plus, Trash2, Check, Pencil, X, Coffee, BookOpen, GraduationCap, Utensils, Dumbbell, Sparkles, ChevronLeft, ChevronRight, Target, Sun, RotateCcw, ArrowRight, CircleCheck, ExternalLink, Link2 } from "lucide-react";
 import type { Resource } from "./types/resource";
@@ -28,8 +29,8 @@ const formatTime=(v:string)=>{const [h,m]=v.split(":").map(Number);const d=new D
 const duration=(b:TimeBlock)=>Math.max(0,toMinutes(b.end)-toMinutes(b.start));
 const applies=(b:TimeBlock,d:Date)=>b.days==="everyday"||(b.days==="weekdays"&&d.getDay()>=1&&d.getDay()<=5)||(b.days==="weekend"&&(d.getDay()===0||d.getDay()===6));
 const repeatsOnSameDay=(a:Repeat,b:Repeat)=>a==="everyday"||b==="everyday"||a===b;
-function loadPlan():TimeBlock[]{try{const v=localStorage.getItem(PLAN_KEY);if(v){const p:unknown=JSON.parse(v);if(Array.isArray(p))return p as TimeBlock[];}}catch { /* Keep the in-memory defaults when browser storage is unavailable. */ }return starterPlan;}
-function loadDone():CompletionMap{try{const v=localStorage.getItem(COMPLETION_KEY);if(v)return JSON.parse(v) as CompletionMap;}catch { /* Keep the in-memory defaults when browser storage is unavailable. */ }return {};}
+function loadPlan():TimeBlock[]{try{const v=workspaceStorage.getItem(PLAN_KEY);if(v){const p:unknown=JSON.parse(v);if(Array.isArray(p))return p as TimeBlock[];}}catch { /* Keep the in-memory defaults when browser storage is unavailable. */ }return starterPlan;}
+function loadDone():CompletionMap{try{const v=workspaceStorage.getItem(COMPLETION_KEY);if(v)return JSON.parse(v) as CompletionMap;}catch { /* Keep the in-memory defaults when browser storage is unavailable. */ }return {};}
 
 export default function DailyTimetable({ resources = [], subjects = [], onOpenResource = () => {} }: DailyTimetableProps){
  const [blocks,setBlocks]=useState<TimeBlock[]>(loadPlan);
@@ -40,10 +41,17 @@ export default function DailyTimetable({ resources = [], subjects = [], onOpenRe
  const [editingId,setEditingId]=useState<string|null>(null);
  const [error,setError]=useState("");
  const [draft,setDraft]=useState<Omit<TimeBlock,"id">>({title:"",start:"17:00",end:"18:00",category:"study",days:"weekdays",subjectId:undefined,resourceId:undefined});
- useEffect(()=>{try{localStorage.setItem(PLAN_KEY,JSON.stringify(blocks));}catch { /* Keep the in-memory defaults when browser storage is unavailable. */ }},[blocks]);
- useEffect(()=>{try{localStorage.setItem(COMPLETION_KEY,JSON.stringify(doneByDate));}catch { /* Keep the in-memory defaults when browser storage is unavailable. */ }},[doneByDate]);
- const hasMountedSync = useRef(false);
- useEffect(()=>{if(!hasMountedSync.current){hasMountedSync.current=true;return;}syncTimetable(blocks,doneByDate).catch(error=>console.error("[StudyVault] Timetable saved locally; cloud sync failed:",error));},[blocks,doneByDate]);
+ // Opening the planner, including StrictMode's repeated effects, must not persist
+ // or upload starter defaults before the student explicitly edits the routine.
+ const lastSaved = useRef({ plan:JSON.stringify(blocks), completions:JSON.stringify(doneByDate) });
+ useEffect(()=>{
+  const plan=JSON.stringify(blocks),completions=JSON.stringify(doneByDate);
+  if(plan===lastSaved.current.plan&&completions===lastSaved.current.completions)return;
+  try{workspaceStorage.setItem(PLAN_KEY,plan);workspaceStorage.setItem(COMPLETION_KEY,completions);}
+  catch(error){console.error("[StudyVault] Could not save timetable on this device:",error);return;}
+  lastSaved.current={plan,completions};
+  syncTimetable(blocks,doneByDate).catch(error=>console.error("[StudyVault] Timetable saved locally; cloud sync failed:",error));
+ },[blocks,doneByDate]);
  useEffect(()=>{const timer=window.setInterval(()=>setClock(new Date()),30_000);return()=>window.clearInterval(timer);},[]);
  useEffect(()=>{if(!formOpen)return;const handleKeyDown=(event:KeyboardEvent)=>{if(event.key==="Escape")setFormOpen(false);};window.addEventListener("keydown",handleKeyDown);return()=>window.removeEventListener("keydown",handleKeyDown);},[formOpen]);
  const activeDate=useMemo(()=>{const [y,m,d]=selectedDate.split("-").map(Number);return new Date(y,m-1,d);},[selectedDate]);
@@ -79,9 +87,9 @@ export default function DailyTimetable({ resources = [], subjects = [], onOpenRe
  const focusResource=focusBlock?.resourceId?resources.find(resource=>resource.id===focusBlock.resourceId):undefined;
  // Do not hide saved resources when their subject metadata is missing or uses a different ID.
  const availableResources=resources;
- return <main className="tt2-page">
+ return <section className="tt2-page">
   <header className="tt2-header">
-   <div><div className="tt2-kicker"><span className="tt2-kicker-mark"/>STUDYVAULT / DAILY PLANNER</div><h1>Make room for <em>what matters.</em></h1><p>A thoughtful plan for focused work, real breaks, and a day that feels possible.</p></div>
+   <div><h1>Timetable</h1><p>Plan your classes, study blocks and breaks.</p></div>
    <button className="tt2-primary" onClick={openNew}><Plus size={17}/> Add a block</button>
   </header>
   <nav className="tt2-week" aria-label="Choose a day">
@@ -99,5 +107,5 @@ export default function DailyTimetable({ resources = [], subjects = [], onOpenRe
   </section>
   <footer className="tt2-footer"><span><Sun size={15}/> A plan should support your life, not compete with it.</span><span>Saved on this device</span></footer>
   {formOpen&&<div className="tt2-backdrop" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setFormOpen(false);}}><section className="tt2-modal" role="dialog" aria-modal="true" aria-labelledby="tt2-form-title"><header className="tt2-modal-head"><div><span className="tt2-overline">{editingId?"MAKE A SMALL ADJUSTMENT":"MAKE SPACE FOR WHAT MATTERS"}</span><h2 id="tt2-form-title">{editingId?"Edit time block":"Create a time block"}</h2><p>Choose a time that leaves room to breathe.</p></div><button className="tt2-close" onClick={()=>setFormOpen(false)} aria-label="Close"><X size={18}/></button></header><label className="tt2-field">Activity name<input autoFocus maxLength={90} value={draft.title} onChange={e=>setDraft(v=>({...v,title:e.target.value}))} placeholder="e.g. Java problem-solving"/></label><div className="tt2-field-row"><label className="tt2-field">Starts<input type="time" value={draft.start} onChange={e=>setDraft(v=>({...v,start:e.target.value}))}/></label><label className="tt2-field">Ends<input type="time" value={draft.end} onChange={e=>setDraft(v=>({...v,end:e.target.value}))}/></label></div><div className="tt2-field-row"><label className="tt2-field">Kind<select value={draft.category} onChange={e=>setDraft(v=>({...v,category:e.target.value as Category}))}>{Object.entries(categoryLabels).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label><label className="tt2-field">Repeats<select value={draft.days} onChange={e=>setDraft(v=>({...v,days:e.target.value as Repeat}))}><option value="everyday">Every day</option><option value="weekdays">Weekdays</option><option value="weekend">Weekends</option></select></label></div><div className="tt2-field-row"><label className="tt2-field">Subject (optional)<select value={draft.subjectId??""} onChange={e=>{const subjectId=e.target.value?Number(e.target.value):undefined;setDraft(v=>({...v,subjectId,resourceId:v.resourceId&&resources.find(r=>r.id===v.resourceId)?.subjectId!==subjectId?undefined:v.resourceId}));}}><option value="">No subject linked</option>{subjects.map(subject=><option key={subject.id} value={subject.id}>{subject.name}</option>)}</select></label><label className="tt2-field">Study resource (optional)<select value={draft.resourceId??""} onChange={e=>{const resource=resources.find(r=>r.id===e.target.value);setDraft(v=>({...v,resourceId:resource?.id||undefined,subjectId:resource?.subjectId??v.subjectId}));}}><option value="">{availableResources.length ? "No resource linked" : "No saved resources found — add one in My Resources"}</option>{availableResources.map(resource=><option key={resource.id} value={resource.id}>{resource.title} · {resource.type}</option>)}</select></label></div><p className="tt2-resource-hint"><Link2 size={14}/> Link a saved PDF, note, document or website. The block will show an <strong>Open work</strong> shortcut at the scheduled time.</p>{error&&<p className="tt2-error" role="alert">{error}</p>}<div className="tt2-modal-foot"><button className="tt2-secondary" onClick={()=>setFormOpen(false)}>Cancel</button><button className="tt2-primary" onClick={save}>{editingId?"Save changes":"Add to my day"}<ArrowRight size={15}/></button></div></section></div>}
- </main>;
+ </section>;
 }

@@ -1,305 +1,158 @@
-
-import { useEffect, useMemo, useState } from "react";
-import {
-    BookOpen, Plus, Search, Pencil, Trash2, X,
-    SlidersHorizontal, ArrowUpDown, LayoutGrid, List,
-    FileText, FolderOpen, ArrowRight, MoreHorizontal, ArrowLeft, ExternalLink, Search as SearchIcon,
-
-} from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowUpDown, ArrowLeft, ArrowRight, BookOpen, FileText, FolderOpen, Image, LayoutGrid, Link, List, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import type { Resource } from "./types/resource";
 import type { Note } from "./types/note";
-import { getAllNotes } from "./services/noteStorage";
+import { createNote, getAllNotes } from "./services/noteStorage";
+import { plainTextToTipTapDocument } from "./services/noteSerialization";
+import { syncNote } from "./services/cloudAutoSync";
+import { useModalFocus } from "./services/useModalFocus";
+import "./subject-workspace.css";
 
-export type Subject = {
-    id: number;
-    name: string;
-    description: string;
-    color: string;
-};
-
-type SubjectsProps = {
+export type Subject = { id: number; name: string; description: string; color: string };
+type Props = {
     subjects: Subject[];
     setSubjects: React.Dispatch<React.SetStateAction<Subject[]>>;
     resources: Resource[];
     focusSubjectId?: number | null;
     onOpenResource?: (resourceId: string) => void;
     onOpenNote?: (noteId: string) => void;
+    onAddResource?: (subjectId: number) => void;
+    onEnsureSubject?: (subjectId: number) => Promise<void>;
 };
+type MaterialFilter = "all" | "notes" | "resources";
+type Material = { id: string; title: string; description: string; kind: Resource["type"] | "Study note"; date: string; isNote: boolean };
+const colors = ["blue", "violet", "green", "orange"];
+const subjectTone = (color: string) => colors.includes(color) ? color : "blue";
+const glyph = (kind: Material["kind"]) => kind === "Image" ? Image : kind === "Link" ? Link : kind === "Study note" || kind === "Note" || kind === "PDF" ? FileText : FolderOpen;
+function formatDate(value: string) {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? "—" : date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: date.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
+}
+function plural(count: number, noun: string) { return count + " " + noun + (count === 1 ? "" : "s"); }
 
-const subjectColors = ["blue", "violet", "green", "orange"];
-
-export default function Subjects({
-    subjects,
-    setSubjects,
-    resources,
-    focusSubjectId = null,
-    onOpenResource,
-    onOpenNote,
-}: SubjectsProps) {
+function SubjectForm({ subject, onClose, onSave }: { subject?: Subject; onClose: () => void; onSave: (name: string, description: string) => void }) {
+    const [name, setName] = useState(subject?.name ?? "");
+    const [description, setDescription] = useState(subject?.description ?? "");
+    const ref = useRef<HTMLFormElement>(null);
+    useModalFocus(ref, onClose, { initial: "#sv-subject-name" });
+    return <div className="sv-subject-modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
+        <form ref={ref} role="dialog" aria-modal="true" tabIndex={-1} aria-label={subject ? "Edit subject" : "Add subject"} className="sv-subject-modal" onSubmit={e => { e.preventDefault(); if (name.trim()) onSave(name.trim(), description.trim()); }}>
+            <header><div><h2>{subject ? "Edit subject" : "Add a subject"}</h2><p>Keep your course material together.</p></div><button type="button" className="sv-subject-icon-button" aria-label="Close form" onClick={onClose}><X size={20}/></button></header>
+            <label htmlFor="sv-subject-name">Subject name</label><input id="sv-subject-name" value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Operating Systems" maxLength={100} required />
+            <label htmlFor="sv-subject-description">Description <span>(optional)</span></label><textarea id="sv-subject-description" value={description} onChange={e => setDescription(e.target.value)} placeholder="What are you learning in this subject?" maxLength={600} rows={4}/>
+            <footer><button type="button" className="sv-subject-button" onClick={onClose}>Cancel</button><button type="submit" className="sv-subject-button sv-subject-primary" disabled={!name.trim()}>{subject ? "Save changes" : "Create subject"}</button></footer>
+        </form>
+    </div>;
+}
+export default function Subjects({ subjects, setSubjects, resources, focusSubjectId = null, onOpenResource, onOpenNote, onAddResource, onEnsureSubject }: Props) {
     const [search, setSearch] = useState("");
-    const [showForm, setShowForm] = useState(false);
-    const [editingId, setEditingId] = useState<number | null>(null);
-    const [name, setName] = useState("");
-    const [description, setDescription] = useState("");
-    const [viewMode, setViewMode] = useState<"cards" | "list">("cards");
-    const [sortMode, setSortMode] = useState<"recent" | "name">("recent");
-    const [openedSubjectId, setOpenedSubjectId] = useState<number | null>(null);
-    const [subjectNotes, setSubjectNotes] = useState<Note[]>([]);
-    const [notesLoading, setNotesLoading] = useState(false);
-    const [documentSearch, setDocumentSearch] = useState("");
-
+    const [form, setForm] = useState<"add" | Subject | null>(null);
+    const [view, setView] = useState<"grid" | "list">("grid");
+    const [sort, setSort] = useState<"recent" | "name">("recent");
+    const [openedId, setOpenedId] = useState<number | null>(focusSubjectId);
+    const [notes, setNotes] = useState<Note[]>([]);
+    const [notesLoading, setNotesLoading] = useState(true);
+    const [notesIssue, setNotesIssue] = useState("");
+    const [materialFilter, setMaterialFilter] = useState<MaterialFilter>("all");
+    const [materialSearch, setMaterialSearch] = useState("");
+    const [creating, setCreating] = useState(false);
+    const [createIssue, setCreateIssue] = useState("");
     useEffect(() => {
-        if (openedSubjectId === null) return;
-        let cancelled = false;
-        getAllNotes().then((allNotes) => {
-            if (!cancelled) setSubjectNotes(allNotes.filter((note) => note.status === "active" && note.subjectId === openedSubjectId));
-        }).catch(() => { if (!cancelled) setSubjectNotes([]); }).finally(() => { if (!cancelled) setNotesLoading(false); });
-        return () => { cancelled = true; };
-    }, [openedSubjectId]);
-
-    const openedSubject = subjects.find((subject) => subject.id === openedSubjectId) ?? null;
-    const relatedResources = resources.filter((resource) => resource.subjectId === openedSubjectId);
-    const visibleNotes = subjectNotes.filter((note) => note.title.toLowerCase().includes(documentSearch.toLowerCase()));
-    const visibleResources = relatedResources.filter((resource) => resource.title.toLowerCase().includes(documentSearch.toLowerCase()));
-
-    const subjectStats = useMemo(() => {
-        const map = new Map<number, { notes: number; resources: number }>();
-        for (const subject of subjects) map.set(subject.id, { notes: 0, resources: 0 });
-        for (const resource of resources) {
-            const subjectId = resource.subjectId;
-            if (subjectId == null) continue;
-            const current = map.get(subjectId);
-            if (!current) continue;
-            current.resources += 1;
-            if (resource.type === "Note") current.notes += 1;
-        }
+        let active = true;
+        getAllNotes().then(all => { if (active) setNotes(all.filter(note => note.status === "active")); }).catch(() => { if (active) setNotesIssue("Notes could not be loaded from this device."); }).finally(() => { if (active) setNotesLoading(false); });
+        return () => { active = false; };
+    }, []);
+    const counts = useMemo(() => {
+        const map = new Map(subjects.map(subject => [subject.id, { notes: 0, resources: 0 }]));
+        for (const note of notes) { const count = note.subjectId === undefined ? undefined : map.get(note.subjectId); if (count) count.notes += 1; }
+        for (const resource of resources) { const count = map.get(resource.subjectId); if (count) count.resources += 1; }
         return map;
-    }, [subjects, resources]);
-
-    const filteredSubjects = useMemo(() => {
+    }, [subjects, notes, resources]);
+    const visibleSubjects = useMemo(() => {
         const query = search.trim().toLowerCase();
-        const result = subjects.filter((subject) =>
-            subject.name.toLowerCase().includes(query) ||
-            subject.description.toLowerCase().includes(query)
-        );
-        return sortMode === "name"
-            ? [...result].sort((a, b) => a.name.localeCompare(b.name))
-            : [...result].sort((a, b) => b.id - a.id);
-    }, [subjects, search, sortMode]);
-
-    useEffect(() => {
-        if (focusSubjectId === null) return;
-        const subjectElement = document.querySelector(`[data-subject-id="${focusSubjectId}"]`);
-        subjectElement?.scrollIntoView?.({ block: "center" });
-    }, [focusSubjectId, filteredSubjects]);
-
-    const openAddForm = () => {
-        setEditingId(null);
-        setName("");
-        setDescription("");
-        setShowForm(true);
-    };
-
-    const openEditForm = (subject: Subject) => {
-        setEditingId(subject.id);
-        setName(subject.name);
-        setDescription(subject.description);
-        setShowForm(true);
-    };
-
-    const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
-        event.preventDefault();
-
-        const cleanName = name.trim();
-        if (!cleanName) return;
-
-        if (editingId !== null) {
-            setSubjects((current) =>
-                current.map((subject) =>
-                    subject.id === editingId
-                        ? { ...subject, name: cleanName, description: description.trim() }
-                        : subject
-                )
-            );
-        } else {
-            const newSubject: Subject = {
-                id: Date.now(),
-                name: cleanName,
-                description: description.trim(),
-                color: subjectColors[subjects.length % subjectColors.length],
-            };
-
-            setSubjects((current) => [...current, newSubject]);
-        }
-
-        setShowForm(false);
-        setName("");
-        setDescription("");
-        setEditingId(null);
-    };
-
-    const handleDelete = (id: number) => {
-        const confirmed = window.confirm(
-            "Are you sure you want to delete this subject?"
-        );
-
-        if (confirmed) {
-            setSubjects((current) =>
-                current.filter((subject) => subject.id !== id)
-            );
-        }
-    };
-
-    if (openedSubject) {
-        return (
-            <div className="subjects-page subject-detail-page">
-                <button type="button" className="subject-back-button" onClick={() => { setOpenedSubjectId(null); setDocumentSearch(""); }}><ArrowLeft size={16} /> All subjects</button>
-                <header className="subject-detail-header"><div className={`subject-large-icon ${openedSubject.color}`}><BookOpen size={24} /></div><div className="subject-detail-heading"><p className="eyebrow">SUBJECT WORKSPACE</p><h1>{openedSubject.name}</h1><p className="page-description">{openedSubject.description || "All learning material connected to this subject."}</p></div></header>
-                <div className="subject-detail-summary"><div><strong>{subjectNotes.length}</strong><span>Notes</span></div><div><strong>{relatedResources.length}</strong><span>Documents & resources</span></div><div><strong>{subjectNotes.length + relatedResources.length}</strong><span>Total items</span></div></div>
-                <div className="subject-detail-toolbar"><div className="subjects-search subjects-search-v2"><SearchIcon size={17} /><input type="search" placeholder="Find a note or document..." value={documentSearch} onChange={(event) => setDocumentSearch(event.target.value)} /></div></div>
-                <section className="subject-material-section"><div className="subject-material-heading"><div><p className="eyebrow">YOUR MATERIAL</p><h2>Notes</h2></div><span>{visibleNotes.length} items</span></div>
-                    {notesLoading ? <div className="subject-material-empty">Loading subject notes…</div> : visibleNotes.length === 0 ? <div className="subject-material-empty"><FileText size={21} /><p>No saved notes are assigned to this subject yet.</p></div> : <div className="subject-material-grid">{visibleNotes.map((note) => <button type="button" className="subject-material-card" key={note.id} onClick={() => onOpenNote?.(note.id)}><span className="subject-material-icon"><FileText size={18} /></span><span className="subject-material-copy"><strong>{note.title}</strong><small>{note.plainText?.trim().slice(0,100) || "Saved note"}</small><em>Open note <ArrowRight size={13} /></em></span></button>)}</div>}
-                </section>
-                <section className="subject-material-section"><div className="subject-material-heading"><div><p className="eyebrow">FILES & LINKS</p><h2>Documents and resources</h2></div><span>{visibleResources.length} items</span></div>
-                    {visibleResources.length === 0 ? <div className="subject-material-empty"><FolderOpen size={21} /><p>No documents or resources are assigned to this subject yet.</p></div> : <div className="subject-material-grid">{visibleResources.map((resource) => <button type="button" className="subject-material-card" key={resource.id} onClick={() => onOpenResource?.(resource.id)}><span className="subject-material-icon"><FolderOpen size={18} /></span><span className="subject-material-copy"><strong>{resource.title}</strong><small>{resource.type}{resource.description ? " · " + resource.description : ""}</small><em>Open resource <ExternalLink size={13} /></em></span></button>)}</div>}
-                </section>
-            </div>
-        );
+        return subjects.filter(subject => (subject.name + " " + subject.description).toLowerCase().includes(query)).sort((a, b) => sort === "name" ? a.name.localeCompare(b.name) : b.id - a.id);
+    }, [subjects, search, sort]);
+    const opened = subjects.find(subject => subject.id === openedId);
+    const subjectNotes = notes.filter(note => note.subjectId === openedId);
+    const subjectResources = resources.filter(resource => resource.subjectId === openedId);
+    const allMaterial: Material[] = [
+        ...subjectNotes.map(note => ({ id: note.id, title: note.title, description: note.plainText.trim().replace(/\s+/g, " ").slice(0, 140) || "Personal note", kind: "Study note" as const, date: note.updatedAt, isNote: true })),
+        ...subjectResources.map(resource => ({ id: resource.id, title: resource.title, description: resource.description.trim() || (resource.file?.name ?? ""), kind: resource.type, date: resource.createdAt, isNote: false })),
+    ];
+    const query = materialSearch.trim().toLowerCase();
+    const visibleMaterial = allMaterial.filter(item => (materialFilter === "all" || (materialFilter === "notes") === item.isNote) && (item.title + " " + item.description + " " + item.kind).toLowerCase().includes(query)).sort((a,b) => b.date.localeCompare(a.date));
+    function openSubject(id: number, filter: MaterialFilter = "all") { setOpenedId(id); setMaterialFilter(filter); setMaterialSearch(""); setCreateIssue(""); }
+    function closeSubject() { setOpenedId(null); setMaterialSearch(""); setMaterialFilter("all"); setCreateIssue(""); }
+    function saveSubject(name: string, description: string) {
+        const edited = form;
+        if (edited && edited !== "add") setSubjects(current => current.map(subject => subject.id === edited.id ? { ...subject, name, description } : subject));
+        else setSubjects(current => [...current, { id: Date.now(), name, description, color: colors[current.length % colors.length] }]);
+        setForm(null);
     }
-
-    return (
-        <div className="subjects-page">
-            <div className="subjects-heading">
-                <div>
-                    <p className="eyebrow">STUDYVAULT / SUBJECTS</p>
-                    <h1>Build your <em>learning world.</em></h1>
-                    <p className="page-description">
-                        Give every subject a space of its own.
-                    </p>
+    function deleteSubject(subject: Subject) {
+        if (window.confirm('Delete "' + subject.name + '"? The subject will be removed from your library.')) { setSubjects(current => current.filter(item => item.id !== subject.id)); if (openedId === subject.id) closeSubject(); }
+    }
+    async function newNote(subjectId: number) {
+        if (creating || !onOpenNote) return;
+        setCreating(true); setCreateIssue("");
+        try {
+            const now = new Date().toISOString();
+            const note: Note = { id: crypto.randomUUID(), title: "Untitled note", content: plainTextToTipTapDocument(""), plainText: "", subjectId, tags: [], pinned: false, favourite: false, status: "active", createdAt: now, updatedAt: now, linkedNoteIds: [] };
+            await onEnsureSubject?.(subjectId);
+            await createNote(note);
+            void syncNote(note).catch(error => console.error("[StudyVault] Note saved locally; cloud sync pending:", error));
+            setNotes(current => [note, ...current]);
+            onOpenNote(note.id);
+        } catch (error) { console.error("[StudyVault] Subject note creation failed:",error); setCreateIssue("The note could not be created on this device. Please retry."); }
+        finally { setCreating(false); }
+    }
+    const formDialog = form && <SubjectForm key={form === "add" ? "add" : form.id} subject={form === "add" ? undefined : form} onClose={() => setForm(null)} onSave={saveSubject}/>;
+    if (opened) {
+        const tone = subjectTone(opened.color);
+        const tabs = [{id:"all",label:"All material",count:allMaterial.length},{id:"notes",label:"Notes",count:subjectNotes.length},{id:"resources",label:"Resources",count:subjectResources.length}] as const;
+        return <div className="sv-subjects sv-subject-detail">
+            <button type="button" className="sv-subject-back" onClick={closeSubject}><ArrowLeft size={16}/> All subjects</button>
+            <header className={"sv-subject-detail-hero sv-subject-tone-"+tone}>
+                <div className="sv-subject-detail-identity"><span className="sv-subject-emblem"><BookOpen size={27} strokeWidth={1.8}/></span><div><h1>{opened.name}</h1><p>{opened.description || "Keep your course notes and resources in one place."}</p></div></div>
+                <div className="sv-subject-detail-actions">
+                    <button type="button" className="sv-subject-icon-button" aria-label={"Edit "+opened.name} title="Edit subject" onClick={() => setForm(opened)}><Pencil size={17}/></button>
+                    {onOpenNote && <button type="button" className="sv-subject-button" onClick={() => void newNote(opened.id)} disabled={creating}><FileText size={17}/>{creating?"Creating…":"New note"}</button>}
+                    {onAddResource && <button type="button" className="sv-subject-button sv-subject-primary" onClick={() => onAddResource(opened.id)}><Plus size={18}/> Add resource</button>}
                 </div>
-
-                <button className="primary-button" onClick={openAddForm}>
-                    <Plus size={18} />
-                    Add subject
-                </button>
-            </div>
-
-            <div className="subjects-toolbar subjects-toolbar-v2">
-                <div className="subjects-search subjects-search-v2">
-                    <Search size={18} />
-                    <input
-                        type="search"
-                        placeholder="Search subjects..."
-                        value={search}
-                        onChange={(event) => setSearch(event.target.value)}
-                    />
+            </header>
+            {createIssue && <p className="sv-subject-alert" role="alert">{createIssue}</p>}
+            {notesIssue && <p className="sv-subject-alert" role="alert">{notesIssue}</p>}
+            <section className="sv-subject-library" aria-labelledby="sv-material-title">
+                <div className="sv-subject-library-title"><h2 id="sv-material-title">Learning material</h2><span>{notesLoading?"Loading notes…":plural(allMaterial.length,"item")}</span></div>
+                <div className="sv-material-toolbar">
+                    <div className="sv-material-filters" role="group" aria-label="Material type">{tabs.map(tab => <button type="button" key={tab.id} aria-pressed={materialFilter === tab.id} className={materialFilter === tab.id ? "is-active" : ""} onClick={() => setMaterialFilter(tab.id)}>{tab.label}<span>{notesLoading && tab.id !== "resources" ? "…" : tab.count}</span></button>)}</div>
+                    <label className="sv-subject-search"><Search size={17} aria-hidden="true"/><input type="search" aria-label="Search subject material" placeholder="Search material…" value={materialSearch} onChange={e => setMaterialSearch(e.target.value)}/></label>
                 </div>
-
-                <button className="subjects-filter-button" type="button"><SlidersHorizontal size={14} /><span>All subjects</span></button>
-                <button className="subjects-filter-button" type="button" onClick={() => setSortMode((mode) => mode === "recent" ? "name" : "recent")}><ArrowUpDown size={14} /><span>{sortMode === "recent" ? "Recent" : "A–Z"}</span></button>
-                <div className="subjects-view-toggle">
-                    <button className={viewMode === "cards" ? "active" : ""} onClick={() => setViewMode("cards")} aria-label="Card view"><LayoutGrid size={15} /></button>
-                    <button className={viewMode === "list" ? "active" : ""} onClick={() => setViewMode("list")} aria-label="List view"><List size={15} /></button>
-                </div>
-                <span className="subjects-count">{filteredSubjects.length} subjects</span>
-            </div>
-
-            <div className={`subjects-grid subjects-grid-v2 ${viewMode === "list" ? "list-view" : ""}`}>
-                {filteredSubjects.map((subject) => (
-                    <article className={`subject-card subject-card-v2 ${subject.color}`} key={subject.id} data-subject-id={subject.id}>
-                        <div className="subject-card-art" aria-hidden="true"><span className="art-core" /><span className="art-orbit orbit-one" /><span className="art-orbit orbit-two" /><span className="art-orbit orbit-three" /></div>
-                        <div className="subject-card-top">
-                            <div className={`subject-large-icon ${subject.color}`}><BookOpen size={20} /></div>
-                            <div className="subject-card-actions">
-                                <button className="subject-action-button" onClick={() => openEditForm(subject)} aria-label={`Edit ${subject.name}`}><Pencil size={15} /></button>
-                                <button className="subject-action-button delete-action" onClick={() => handleDelete(subject.id)} aria-label={`Delete ${subject.name}`}><Trash2 size={15} /></button>
-                                <button className="subject-action-button" aria-label="More actions"><MoreHorizontal size={15} /></button>
-                            </div>
-                        </div>
-                        <div className="subject-card-copy">
-                            <h2>{subject.name}</h2>
-                            <p>{subject.description || "No description added yet."}</p>
-                        </div>
-                        <div className="subject-card-stats">
-                            <span><FileText size={12} /> {subjectStats.get(subject.id)?.notes ?? 0} notes</span>
-                            <span><FolderOpen size={12} /> {subjectStats.get(subject.id)?.resources ?? 0} resources</span>
-                        </div>
-                        <div className="subject-card-footer subject-card-footer-v2">
-                            <button type="button" onClick={() => { setSubjectNotes([]); setNotesLoading(true); setOpenedSubjectId(subject.id); }}><FileText size={13} /> Notes</button>
-                            <button type="button" onClick={() => setOpenedSubjectId(subject.id)}><FolderOpen size={13} /> Resources</button>
-                            <button type="button" onClick={() => setOpenedSubjectId(subject.id)}><span className="mini-stack" /> All work</button>
-                            <button className="subject-open-button" type="button" aria-label={`Open ${subject.name}`} onClick={() => setOpenedSubjectId(subject.id)}><ArrowRight size={15} /></button>
-                        </div>
-                    </article>
-                ))}
-            </div>
-
-            {filteredSubjects.length === 0 && (
-                <div className="subjects-empty">
-                    <BookOpen size={30} />
-                    <h3>No subjects found</h3>
-                    <p>
-                        {search
-                            ? "Try another search term."
-                            : "Add your first subject to get started."}
-                    </p>
-                </div>
-            )}
-
-            {showForm && (
-                <div className="subject-modal-backdrop">
-                    <form className="subject-modal" onSubmit={handleSubmit}>
-                        <div className="subject-modal-heading">
-                            <div>
-                                <h2>{editingId !== null ? "Edit subject" : "Add a subject"}</h2>
-                                <p>Give your learning space a name and description.</p>
-                            </div>
-
-                            <button
-                                type="button"
-                                className="subject-action-button"
-                                onClick={() => setShowForm(false)}
-                                aria-label="Close form"
-                            >
-                                <X size={19} />
-                            </button>
-                        </div>
-
-                        <label htmlFor="subject-name">Subject name</label>
-                        <input
-                            id="subject-name"
-                            value={name}
-                            onChange={(event) => setName(event.target.value)}
-                            placeholder="e.g. Operating Systems"
-                            required
-                            autoFocus
-                        />
-
-                        <label htmlFor="subject-description">Description</label>
-                        <textarea
-                            id="subject-description"
-                            value={description}
-                            onChange={(event) => setDescription(event.target.value)}
-                            placeholder="What are you learning in this subject?"
-                            rows={3}
-                        />
-
-                        <div className="subject-modal-actions">
-                            <button
-                                type="button"
-                                className="secondary-button"
-                                onClick={() => setShowForm(false)}
-                            >
-                                Cancel
-                            </button>
-
-                            <button type="submit" className="primary-button">
-                                {editingId !== null ? "Save changes" : "Create subject"}
-                            </button>
-                        </div>
-                    </form>
-                </div>
-            )}
+                {visibleMaterial.length > 0 ? <div className="sv-material-table">
+                    <div className="sv-material-labels" aria-hidden="true"><span>Name</span><span>Type</span><span>Updated / added</span><span/></div>
+                    <ul className="sv-material-list">{visibleMaterial.map(item => { const Icon = glyph(item.kind); return <li key={(item.isNote?"note:":"resource:")+item.id}><button type="button" className="sv-material-row" aria-label={(item.isNote?"Open note ":"Open resource ")+item.title} disabled={item.isNote?!onOpenNote:!onOpenResource} onClick={() => item.isNote ? onOpenNote?.(item.id) : onOpenResource?.(item.id)}>
+                        <span className="sv-material-name"><span className={"sv-material-icon "+(item.kind==="PDF"?"is-pdf":item.isNote?"is-note":item.kind==="Link"?"is-link":"")}><Icon size={20} strokeWidth={1.8}/></span><span><strong>{item.title}</strong>{item.description && <small>{item.description}</small>}<small className="sv-material-mobile-meta">{item.kind} · {formatDate(item.date)}</small></span></span><span className="sv-material-kind">{item.kind}</span><span className="sv-material-date">{formatDate(item.date)}</span><ArrowRight className="sv-material-arrow" size={17}/>
+                    </button></li>;})}</ul></div>
+                    : <div className="sv-subject-empty"><span className="sv-subject-empty-icon">{query?<Search size={25}/>:materialFilter==="notes"?<FileText size={25}/>:<FolderOpen size={25}/>}</span><h3>{notesLoading&&materialFilter!=="resources"?"Loading material…":query?"No matching material":materialFilter==="notes"?"No notes yet":materialFilter==="resources"?"No resources yet":"Start your subject library"}</h3><p>{query?"Try a different search term.":materialFilter==="notes"?"Create a note to capture what you’re learning.":materialFilter==="resources"?"Add a PDF, file, or link to this subject.":"Bring your notes and course materials together."}</p>
+                    {query?<button type="button" className="sv-subject-button" onClick={()=>setMaterialSearch("")}>Clear search</button>:!notesLoading&&(materialFilter==="notes"&&onOpenNote?<button type="button" className="sv-subject-button sv-subject-primary" onClick={()=>void newNote(opened.id)} disabled={creating}><Plus size={16}/> New note</button>:onAddResource&&<button type="button" className="sv-subject-button sv-subject-primary" onClick={()=>onAddResource(opened.id)}><Plus size={16}/> Add resource</button>)}</div>}
+            </section>
+            {formDialog}
+        </div>;
+    }
+    return <div className="sv-subjects sv-subject-overview">
+        <header className="sv-subject-heading"><div><h1>Subjects</h1><p>Your courses, notes and resources, organized in one place.</p></div><button type="button" className="sv-subject-button sv-subject-primary" onClick={()=>setForm("add")}><Plus size={19}/> Add subject</button></header>
+        {notesIssue && <p className="sv-subject-alert" role="alert">{notesIssue}</p>}
+        <div className="sv-subject-toolbar"><label className="sv-subject-search"><Search size={18} aria-hidden="true"/><input type="search" aria-label="Search subjects" placeholder="Search subjects…" value={search} onChange={e=>setSearch(e.target.value)}/></label>
+            <div className="sv-subject-tools"><span className="sv-subject-count">{plural(visibleSubjects.length,"subject")}</span><button type="button" className="sv-subject-button sv-subject-sort" aria-label={"Sort subjects: "+(sort==="recent"?"recent":"name")} onClick={()=>setSort(current=>current==="recent"?"name":"recent")}><ArrowUpDown size={17}/>{sort==="recent"?"Recent":"A–Z"}</button><div className="sv-subject-view" role="group" aria-label="Subject view"><button type="button" aria-label="Card view" aria-pressed={view==="grid"} onClick={()=>setView("grid")}><LayoutGrid size={18}/></button><button type="button" aria-label="List view" aria-pressed={view==="list"} onClick={()=>setView("list")}><List size={19}/></button></div></div>
         </div>
-    );
+        {visibleSubjects.length?<div className={"sv-subject-grid "+(view==="list"?"is-list":"")}>{visibleSubjects.map(subject=>{
+            const count=counts.get(subject.id)??{notes:0,resources:0};
+            return <article className={"sv-subject-card sv-subject-tone-"+subjectTone(subject.color)} key={subject.id} data-subject-id={subject.id}>
+                <div className="sv-subject-card-top"><span className="sv-subject-emblem"><BookOpen size={23} strokeWidth={1.8}/></span><div className="sv-subject-card-tools"><button type="button" className="sv-subject-icon-button" aria-label={"Edit "+subject.name} title="Edit subject" onClick={()=>setForm(subject)}><Pencil size={16}/></button><button type="button" className="sv-subject-icon-button sv-subject-delete" aria-label={"Delete "+subject.name} title="Delete subject" onClick={()=>deleteSubject(subject)}><Trash2 size={16}/></button></div></div>
+                <button type="button" className="sv-subject-card-link" aria-label={"Open "+subject.name} onClick={()=>openSubject(subject.id)}><span><span className="sv-subject-name">{subject.name}</span><span className="sv-subject-description">{subject.description||"No description"}</span></span><ArrowRight size={20}/></button>
+                <div className="sv-subject-card-footer"><button type="button" onClick={()=>openSubject(subject.id,"notes")} aria-label={subject.name+" notes"}><FileText size={16}/>{notesLoading?"…":notesIssue?"—":plural(count.notes,"note")}</button><button type="button" onClick={()=>openSubject(subject.id,"resources")} aria-label={subject.name+" resources"}><FolderOpen size={16}/>{plural(count.resources,"resource")}</button></div>
+            </article>;
+        })}</div>:<div className="sv-subject-empty sv-subject-empty-overview"><span className="sv-subject-empty-icon"><BookOpen size={28}/></span><h3>{search?"No matching subjects":"Add your first subject"}</h3><p>{search?"Try a different search term.":"Create a space for a course or topic."}</p><button type="button" className="sv-subject-button sv-subject-primary" onClick={()=>search?setSearch(""):setForm("add")}>{search?"Clear search":"Add subject"}</button></div>}
+        {formDialog}
+    </div>;
 }

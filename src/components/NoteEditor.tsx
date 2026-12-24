@@ -1,3 +1,6 @@
+import { useMemo } from "react";
+import { safeWebUrl } from "../services/resourceSafety";
+import { safeEditorDocument } from "../services/noteSerialization";
 import { EditorContent, useEditor } from "@tiptap/react";
 import CharacterCount from "@tiptap/extension-character-count";
 import CodeBlock from "@tiptap/extension-code-block";
@@ -75,6 +78,7 @@ function ToolbarButton({
 }
 
 export function NoteEditor({ content, readOnly = false, onChange }: NoteEditorProps) {
+    const safeContent=useMemo(()=>safeEditorDocument(content),[content]);
     const editor = useEditor({
         editable: !readOnly,
         extensions: [
@@ -87,14 +91,14 @@ export function NoteEditor({ content, readOnly = false, onChange }: NoteEditorPr
             CodeBlock,
             Underline,
             Highlight,
-            Link.configure({ openOnClick: false, autolink: true }),
+            Link.configure({ openOnClick: false, autolink: true, defaultProtocol: "https", isAllowedUri:(url,context)=>Boolean(safeWebUrl(url))&&context.defaultValidate(url), HTMLAttributes:{target:"_blank",rel:"noopener noreferrer nofollow",class:null} }),
             Placeholder.configure({ placeholder: "Start writing your note..." }),
             TaskList,
             TaskItem.configure({ nested: true }),
             TextAlign.configure({ types: ["heading", "paragraph"] }),
             CharacterCount,
         ],
-        content,
+        content:safeContent,
         onUpdate: ({ editor: currentEditor }) => {
             onChange({
                 content: currentEditor.getJSON() as TipTapDocument,
@@ -118,9 +122,10 @@ export function NoteEditor({ content, readOnly = false, onChange }: NoteEditorPr
             return;
         }
         const url = window.prompt("Enter a URL");
-        if (url?.trim()) {
-            editor.chain().focus().setLink({ href: url.trim() }).run();
-        }
+        if(url===null)return;
+        const safe=safeWebUrl(url);
+        if(!safe){window.alert("Enter a valid HTTP or HTTPS URL.");return;}
+        editor.chain().focus().setLink({ href: safe }).run();
     };
 
     return (

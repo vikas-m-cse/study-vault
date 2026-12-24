@@ -1,290 +1,63 @@
-
-import {
-    BookOpen,
-    FileText,
-    ArrowUpRight,
-    Plus,
-    ExternalLink,
-    RefreshCw,
-    Lightbulb,
-    ChevronRight,
-} from "lucide-react";
-
-import { useState } from "react";
+import { downloadAttachment,openWebResource } from "./services/resourceSafety";
+import { useEffect,useState } from "react";
+import { ArrowRight,BookOpen,BrainCircuit,CalendarDays,ChevronRight,FileText,FolderOpen,Plus,Timer,TrendingUp,ClipboardList } from "lucide-react";
 import type { Resource } from "./types/resource";
 import type { Subject } from "./Subjects";
+import type { AnalyticsResult } from "./services/analyticsCore";
+import { isPdfResource } from "./services/documentCore";
 import { NoteViewer } from "./components/NoteViewer";
 
-type DashboardProps = {
-    resources: Resource[];
-    subjects: Subject[];
-    onAddResource: () => void;
-    onOpenReview: () => void;
-};
-
-type RevisionEntry = {
-    conceptId: string;
-    title: string;
-    answer: string;
-    reviewedAt: number;
-};
-
-function getRecentRevisionEntries(): RevisionEntry[] {
-    try {
-        const raw = localStorage.getItem("studyvault-revision-recap-v1");
-        if (!raw) return [];
-        const cutoff = Date.now() - 24 * 60 * 60 * 1000;
-        const entries = JSON.parse(raw) as RevisionEntry[];
-        return entries.filter((entry) => entry.reviewedAt >= cutoff).slice(-3).reverse();
-    } catch {
-        return [];
-    }
-}
-
-export default function Dashboard({
-    resources,
-    subjects,
-    onAddResource,
-    onOpenReview,
-}: DashboardProps) {
-
-    const recentResources = resources.slice(0, 5);
-    const [viewingNote, setViewingNote] = useState<Resource | null>(null);
-    const [revisionEntries] = useState<RevisionEntry[]>(getRecentRevisionEntries);
-
-    const openResource = (resource: Resource) => {
-        if (resource.type === "Note") {
-            setViewingNote(resource);
-            return;
-        }
-
-        if (resource.file) {
-            const fileUrl = URL.createObjectURL(resource.file);
-            window.open(fileUrl, "_blank", "noopener,noreferrer");
-            window.setTimeout(() => URL.revokeObjectURL(fileUrl), 60_000);
-            return;
-        }
-
-        if (resource.url) {
-            window.open(resource.url, "_blank", "noopener,noreferrer");
-            return;
-        }
-
-        window.alert(
-            `"${resource.title}" is a ${resource.type} resource. ` +
-            "The original file is not available in this session. " +
-            "Please re-upload the file by editing the resource."
-        );
+type Props={resources:Resource[];subjects:Subject[];onAddResource:()=>void;onOpenReview:(ids?:string[])=>void;onOpenPdf?:(id:string)=>void;onOpenPlanner?:()=>void;onOpenFocus?:()=>void;onOpenExam?:(subjectId?:number,topicId?:string)=>void;onOpenProgress?:()=>void;onOpenResources?:(id?:string)=>void;onOpenSubject?:(id:number)=>void;onOpenNotes?:()=>void};
+export default function Dashboard({resources,subjects,onAddResource,onOpenReview,onOpenPdf,onOpenPlanner,onOpenFocus,onOpenExam,onOpenProgress,onOpenResources,onOpenSubject,onOpenNotes}:Props){
+    const [result,setResult]=useState<AnalyticsResult|null>(null);
+    const [loading,setLoading]=useState(true);
+    const [viewingNote,setViewingNote]=useState<Resource|null>(null);
+    const [resourceIssue,setResourceIssue]=useState("");
+    useEffect(()=>{let cancelled=false;
+        Promise.all([import("./services/analyticsStorage"),import("./services/analyticsCore")]).then(async ([storage,core])=>{const snapshot=await storage.loadAnalyticsSnapshot();if(!cancelled)setResult(core.analyze({...snapshot,now:Date.now(),period:7,scope:"all"}));}).catch(()=>{if(!cancelled)setResult(null);}).finally(()=>{if(!cancelled)setLoading(false);});
+        return ()=>{cancelled=true;};
+    },[]);
+    const review=result?.review, due=review?review.overdue+review.dueNow+review.unscheduled:null, first=review?.newCount??null;
+    const recent=[...resources].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).slice(0,5);
+    const exam=result?.exam;
+    const open=(resource:Resource)=>{
+        setResourceIssue("");
+        if(isPdfResource(resource)&&onOpenPdf){onOpenPdf(resource.id);return;}
+        if(resource.type==="Note"){setViewingNote(resource);return;}
+        try{if(resource.file){downloadAttachment(resource.file,resource.file.name);return;}if(resource.url){openWebResource(resource.url);return;}}catch(error){setResourceIssue(error instanceof Error?error.message:"Could not open this resource.");return;}
+        if(onOpenResources){onOpenResources(resource.id);return;}
+        setResourceIssue("This resource is unavailable on this device. Open My Resources to recover or edit it.");
     };
-
-    return (
-        <>
-        <div className="dashboard">
-
-            {/* Welcome section */}
-            <section className="sv-home-hero">
-                <div className="sv-hero-copy">
-                    <div className="sv-hero-kicker"><span /> PERSONAL LEARNING OS <b>01</b></div>
-                    <h1>Build knowledge<br /><em>that stays.</em></h1>
-                    <p>Your resources are only the raw material. StudyVault turns them into retrieval, understanding and long-term capability.</p>
-                    <div className="sv-hero-actions">
-                        <button className="sv-hero-primary" onClick={onAddResource}><Plus size={16} /> Add resource <ArrowUpRight size={14} /></button>
-                        <div className="sv-hero-note"><span className="sv-hero-live" /> All data stays on this device</div>
-                    </div>
+    const metric=(n:number|null)=>loading?"…":n===null?"—":String(n);
+    return <>
+        <div className="ws-home">
+            <section className="ws-hero">
+                <div><div className="ws-date">{new Date().toLocaleDateString(undefined,{weekday:"long",month:"long",day:"numeric"})}</div><h1>Build knowledge that stays.</h1><p>Start with what needs your attention, then make room for the next thing you want to learn.</p>
+                    <div className="ws-hero-actions"><button type="button" className="ws-primary" onClick={()=>onOpenReview(review?.reviewIds.length?review.reviewIds:undefined)}><BrainCircuit size={19}/> {review?.reviewIds.length?"Review next "+review.reviewIds.length:"Start review"} <ArrowRight size={17}/></button>{onOpenPlanner&&<button type="button" className="ws-secondary" onClick={onOpenPlanner}><CalendarDays size={18}/> Study plan</button>}</div>
                 </div>
-                <div className="sv-hero-visual" aria-hidden="true">
-                    <div className="sv-orbit orbit-a" />
-                    <div className="sv-orbit orbit-b" />
-                    <div className="sv-orbit orbit-c" />
-                    <div className="sv-core"><BookOpen size={24} /><span>KNOWLEDGE</span></div>
-                    <span className="sv-orbit-label label-a">RETRIEVE</span>
-                    <span className="sv-orbit-label label-b">UNDERSTAND</span>
-                    <span className="sv-orbit-label label-c">TRANSFER</span>
+                <div className="ws-today" aria-label="Review queue"><div className="ws-today-header"><span>Review queue</span><BrainCircuit size={19}/></div><div className="ws-today-number">{metric(due)}</div><p>{loading?"Checking your notes":due===null?"Review data unavailable":due===0?"No scheduled reviews need attention":"Concepts need your attention"}</p>
+                    {review&&<div className="ws-queue-detail"><span>{review.overdue} overdue</span><span>{review.dueNow} due now</span><span>{review.unscheduled} unscheduled</span></div>}
+                    {first!==null&&first>0&&<div className="ws-new-recall"><span>{first} new concepts available</span><button type="button" className="ws-link-button" onClick={()=>onOpenReview(review?.newIds)}>Start {review?.newIds.length} new concepts <ChevronRight size={16}/></button></div>}
                 </div>
             </section>
-
-            {revisionEntries.length > 0 && (
-                <section className="review-revision-checkpoint dashboard-revision-checkpoint" aria-label="Today's revision reminder">
-                    <div className="review-revision-icon"><RefreshCw size={19} /></div>
-                    <div className="review-revision-copy">
-                        <span className="review-revision-kicker">PICK UP WHERE YOU LEFT OFF</span>
-                        <h2>Revisit what you studied recently.</h2>
-                        <p>Your recent review is saved on this device. Try recalling these key ideas before checking the source again.</p>
-                        <div className="review-revision-keypoints">
-                            {revisionEntries.map((entry) => (
-                                <div key={entry.conceptId}><Lightbulb size={14} /><span><strong>{entry.title}</strong><small>{entry.answer.split(/(?<=[.!?])\s+/).slice(0, 2).join(" ").slice(0, 180)}{entry.answer.length > 180 ? "…" : ""}</small></span></div>
-                            ))}
-                        </div>
-                    </div>
-                    <button type="button" className="review-revision-start" onClick={onOpenReview}>Start revision <ChevronRight size={15} /></button>
+            <section aria-labelledby="ws-actions-heading"><div className="ws-section-heading"><h2 id="ws-actions-heading">Make progress</h2>{onOpenProgress&&<button type="button" className="ws-link-button" onClick={onOpenProgress}>View analytics <ChevronRight size={16}/></button>}</div>
+                <div className="ws-action-grid">
+                    {onOpenNotes&&<button type="button" className="ws-action-card" onClick={onOpenNotes}><span className="ws-action-icon"><FileText size={22}/></span><strong>Notes</strong><small>Capture and organize ideas</small><ChevronRight size={18}/></button>}
+                    {onOpenExam&&<button type="button" className="ws-action-card" onClick={()=>onOpenExam()}><span className="ws-action-icon"><ClipboardList size={22}/></span><strong>Exam practice</strong><small>{loading?"Checking practice history":exam?exam.retry+" questions to retry":"Open your question bank"}</small><ChevronRight size={18}/></button>}
+                    {onOpenFocus&&<button type="button" className="ws-action-card" onClick={onOpenFocus}><span className="ws-action-icon"><Timer size={22}/></span><strong>Focus session</strong><small>Work without distractions</small><ChevronRight size={18}/></button>}
+                    {onOpenProgress&&<button type="button" className="ws-action-card" onClick={onOpenProgress}><span className="ws-action-icon"><TrendingUp size={22}/></span><strong>Learning activity</strong><small>{loading?"Checking activity":result?.activityAvailable?result.activityDays+" active days in the last 7":"Explore your learning history"}</small><ChevronRight size={18}/></button>}
+                </div>
+            </section>
+            <div className="ws-home-grid">
+                <section className="ws-panel"><div className="ws-section-heading"><div><h2>Recent resources</h2><p>{resources.length} in your library</p></div>{onOpenResources&&<button type="button" className="ws-link-button" onClick={()=>onOpenResources()}>View all <ChevronRight size={16}/></button>}</div>
+                    {resourceIssue&&<div role="alert" className="ws-notice is-error">{resourceIssue}</div>}
+                    {recent.length?<ul className="ws-list">{recent.map(resource=><li key={resource.id}><button type="button" className="ws-list-row" onClick={()=>open(resource)}><span className="ws-list-icon"><FolderOpen size={19}/></span><span><strong>{resource.title}</strong><small>{resource.type} · {subjects.find(s=>s.id===resource.subjectId)?.name??"Unassigned"}</small></span><ChevronRight size={17}/></button></li>)}</ul>:<div className="ws-empty"><FolderOpen size={27}/><p>Add a lecture, PDF, link or note to get started.</p><button type="button" className="ws-secondary" onClick={onAddResource}><Plus size={17}/> Add resource</button></div>}
                 </section>
-            )}
-
-            <section className="sv-command-strip sv-command-strip-premium">
-                <div><span className="sv-strip-index">01</span><b>{resources.length}</b><small>resources</small></div>
-                <div><span className="sv-strip-index">02</span><b>{subjects.length}</b><small>subjects</small></div>
-                <div><span className="sv-strip-index">03</span><b>{resources.filter(r => r.type === "Note").length}</b><small>notes</small></div>
-                <div className="sv-strip-message"><span className="sv-strip-live" /> PRIVATE LOCAL WORKSPACE <span>·</span> READY</div>
-            </section>
-
-            <section className="sv-dashboard-intro">
-                <div>
-                    <span className="sv-section-index">02 / YOUR VAULT</span>
-                    <h2>Everything you need,<br /><em>without the noise.</em></h2>
-                </div>
-                <div className="sv-intro-rule">
-                    <span>COLLECT</span><i></i><span>RETRIEVE</span><i></i><span>MASTER</span>
-                </div>
-            </section>
-
-            <section className="dashboard-grid">
-
-                {/* Recent resources */}
-                <div className="content-card">
-
-                    <div className="section-heading">
-                        <div>
-                            <h2>Recent resources</h2>
-                            <p>Pick up where you left off.</p>
-                        </div>
-                    </div>
-
-                    <div className="resource-list">
-
-                        {recentResources.length === 0 ? (
-
-                            <div className="empty-resources">
-                                <FileText size={30} />
-                                <h3>No resources yet</h3>
-                                <p>
-                                    Add your first PDF, document, link or note.
-                                </p>
-                                <button
-                                    className="primary-button"
-                                    onClick={onAddResource}
-                                >
-                                    <Plus size={17} />
-                                    Add your first resource
-                                </button>
-                            </div>
-
-                        ) : (
-
-                            recentResources.map((resource) => {
-
-                                const subject = subjects.find(
-                                    (item) => item.id === resource.subjectId
-                                );
-
-                                return (
-                                    <div
-                                        className="resource-row"
-                                        key={resource.id}
-                                        onClick={() => openResource(resource)}
-                                        role="button"
-                                        tabIndex={0}
-                                        onKeyDown={(event) => {
-                                            if (
-                                                event.key === "Enter" ||
-                                                event.key === " "
-                                            ) {
-                                                event.preventDefault();
-                                                openResource(resource);
-                                            }
-                                        }}
-                                        style={{ cursor: "pointer" }}
-                                        title="Click to open resource"
-                                    >
-
-                                        <div className="resource-icon">
-                                            {resource.type === "Note" ? (
-                                                <BookOpen size={20} />
-                                            ) : (
-                                                <FileText size={20} />
-                                            )}
-                                        </div>
-
-                                        <div className="resource-info">
-                                            <h3>{resource.title}</h3>
-                                            <p>
-                                                {subject?.name ?? "Unknown subject"}
-                                            </p>
-                                        </div>
-
-                                        <span className="resource-type">
-                                            {resource.type}
-                                        </span>
-
-                                        <span className="resource-date">
-                                            {new Date(
-                                                resource.createdAt
-                                            ).toLocaleDateString()}
-                                        </span>
-
-                                        <ExternalLink size={16} />
-
-                                    </div>
-                                );
-                            })
-
-                        )}
-
-                    </div>
-                </div>
-
-                {/* Subjects */}
-                <div className="content-card subjects-card">
-
-                    <div className="section-heading">
-                        <div>
-                            <h2>Your subjects</h2>
-                            <p>Explore your learning spaces.</p>
-                        </div>
-                    </div>
-
-                    <div className="subject-list">
-
-                        {subjects.map((subject) => {
-
-                            const count = resources.filter(
-                                (resource) =>
-                                    resource.subjectId === subject.id
-                            ).length;
-
-                            return (
-                                <div
-                                    className="subject-row"
-                                    key={subject.id}
-                                >
-
-                                    <div
-                                        className={`subject-dot ${subject.color}`}
-                                    />
-
-                                    <div className="subject-info">
-                                        <h3>{subject.name}</h3>
-                                        <p>{count} resources</p>
-                                    </div>
-
-                                    <ArrowUpRight size={17} />
-
-                                </div>
-                            );
-                        })}
-
-                    </div>
-                </div>
-
-            </section>
+                <section className="ws-panel"><div className="ws-section-heading"><div><h2>Your subjects</h2><p>{subjects.length} learning spaces</p></div></div>
+                    {subjects.length?<ul className="ws-list">{subjects.map(subject=><li key={subject.id}><button type="button" className="ws-list-row" disabled={!onOpenSubject} onClick={()=>onOpenSubject?.(subject.id)}><span className="ws-list-icon"><BookOpen size={19}/></span><span><strong>{subject.name}</strong><small>{resources.filter(r=>r.subjectId===subject.id).length} resources</small></span>{onOpenSubject&&<ChevronRight size={17}/>}</button></li>)}</ul>:<div className="ws-empty"><BookOpen size={27}/><p>Create subjects to organize your study material.</p></div>}
+                </section>
+            </div>
         </div>
-
-        {viewingNote && (
-            <NoteViewer
-                title={viewingNote.title}
-                content={viewingNote.content ?? ""}
-                onClose={() => setViewingNote(null)}
-            />
-        )}
-        </>
-    );
+        {viewingNote&&<NoteViewer title={viewingNote.title} content={viewingNote.content??""} onClose={()=>setViewingNote(null)}/>}
+    </>;
 }

@@ -25,11 +25,89 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - name: Install dependencies and reconcile the lockfile
-        run: npm install --no-audit --no-fund
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
       - name: Type-check and build
         run: npm run build
+      - name: Exercise generated offline cache and local OCR engine
+        run: node scripts/test-offline-worker.mjs && node scripts/ocr-smoke.mjs
       - name: Run tests
         run: npm test
       - name: Lint
         run: npm run lint
+
+  revision-protocol:
+    name: PostgreSQL revision protocol
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: test-only
+          POSTGRES_DB: studyvault_test
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Exercise schema, RLS, and revision preconditions
+        run: |
+          for sql in supabase/tests/workspace_revision_bootstrap.sql supabase/migrations/20261031000100_create_user_workspaces.sql supabase/tests/legacy_workspace_seed.sql supabase/pending-migrations/workspace_revision_protocol.sql supabase/tests/legacy_workspace_upgrade.sql supabase/tests/workspace_revision_protocol.sql supabase/tests/storage_security.sql supabase/tests/study_checkpoints.sql supabase/pending-migrations/study_assistant_quota.sql supabase/tests/study_assistant_quota.sql; do
+            docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -d studyvault_test -v ON_ERROR_STOP=1 < "$sql" || exit 1
+          done
+
+  assistant-edge:
+    name: Study assistant Edge Function type check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type check the authenticated provider bridge
+        run: deno check supabase/functions/study-assistant/index.ts
+
+  workspace-browser:
+    name: Workspace browser (${{ matrix.browser }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    env:
+      PLAYWRIGHT_BROWSER: ${{ matrix.browser }}
+      STUDYVAULT_SYNTHETIC_CI: '1'
+      VITE_SUPABASE_URL: https://studyvault-test.supabase.co
+      VITE_SUPABASE_ANON_KEY: synthetic-test-key
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - name: Install isolated browser tooling
+        run: |
+          npm install --prefix "$RUNNER_TEMP/studyvault-browser" --no-audit --no-fund --ignore-scripts playwright@1.58.2
+          node "$RUNNER_TEMP/studyvault-browser/node_modules/playwright/cli.js" install "$PLAYWRIGHT_BROWSER" --with-deps
+      - name: Desktop and narrow-screen workspace smoke
+        run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/studyvault-browser/node_modules/playwright/index.mjs" node scripts/browser-workspace-smoke.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: studyvault-workspace-${{ matrix.browser }}
+          path: artifacts/workspace-ux/
+          if-no-files-found: ignore
+
+  dependency-audit:
+    name: Locked dependency security audit
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Audit runtime dependencies (high or critical fail the gate)
+        run: npm audit --omit=dev --audit-level=high
+      - name: Audit the entire dependency tree
+        run: npm audit --audit-level=high

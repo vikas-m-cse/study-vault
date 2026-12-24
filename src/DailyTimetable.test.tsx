@@ -1,3 +1,4 @@
+import { StrictMode } from "react";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -11,6 +12,12 @@ describe("DailyTimetable", () => {
   async function selectMonday(user: ReturnType<typeof userEvent.setup>) {
     await user.click(screen.getByRole("button", { name: /Mon/ }));
   }
+
+  it("does not save starter defaults simply by opening the planner", () => {
+    render(<StrictMode><DailyTimetable /></StrictMode>);
+    expect(localStorage.getItem("studyvault-daily-timetable-v1")).toBeNull();
+    expect(localStorage.getItem("studyvault-timetable-completions-v1")).toBeNull();
+  });
 
   it("shows the weekly selector, daily summary, and starter routine", async () => {
     render(<DailyTimetable />);

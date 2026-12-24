@@ -1,3 +1,4 @@
+import { workspaceStorage } from "./services/workspaceScope";
 import { useEffect, useMemo, useState } from "react";
 import { CalendarClock, Check, CircleHelp, RotateCcw, Trash2 } from "lucide-react";
 import "./focus-review-queue.css";
@@ -18,7 +19,7 @@ const KEY = "studyvault-focus-review-queue-v1";
 const DAY = 24 * 60 * 60 * 1000;
 function readItems(): ReviewItem[] {
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = workspaceStorage.getItem(KEY);
     return raw ? JSON.parse(raw) as ReviewItem[] : [];
   } catch { return []; }
 }
@@ -45,7 +46,7 @@ export default function FocusReviewQueue({ subject, topic, recallNotes, selfTest
     return () => window.clearInterval(timer);
   }, []);
   useEffect(() => {
-    try { localStorage.setItem(KEY, JSON.stringify(items)); } catch { /* Keep the queue usable for this visit. */ }
+    try { workspaceStorage.setItem(KEY, JSON.stringify(items)); } catch { /* Keep the queue usable for this visit. */ }
   }, [items]);
 
   const dueItems = useMemo(() => items.filter(item => item.status === "due" && item.nextReviewAt <= now).sort((a,b) => a.nextReviewAt - b.nextReviewAt), [items, now]);

@@ -1,74 +1,86 @@
-const IS_TEST = import.meta.env.MODE === "test";
+import { workspaceDatabaseName } from "./workspaceScope";
 
+const IS_TEST = import.meta.env.MODE === "test";
 export const DB_NAME = IS_TEST ? "studyvault_test_db" : "studyvault_db";
-export const DB_VERSION = 2;
+export const DB_VERSION = 5;
+const LEGACY_DB_VERSION = 2;
+export const STORE_SYNC_RECOVERY = "sync_recovery";
+export const STORE_PDF_INDEX = "pdf_index";
+export const STORE_BACKUP_JOURNAL = "backup_restore_journal";
 
 export const STORE_SUBJECTS = "subjects";
 export const STORE_RESOURCES = "resources";
 export const STORE_FILES = "files";
 export const STORE_NOTES = "notes";
 export const STORE_FOLDERS = "folders";
+export const WORKSPACE_STORES = [STORE_SUBJECTS, STORE_RESOURCES, STORE_FILES, STORE_NOTES, STORE_FOLDERS] as const;
 
-let dbPromise: Promise<IDBDatabase> | null = null;
-let dbConnection: IDBDatabase | null = null;
+type DatabaseEntry = { promise: Promise<IDBDatabase>; connection?: IDBDatabase };
+const databases = new Map<string, DatabaseEntry>();
 
-/** Open the shared StudyVault database without changing its v2 schema. */
-export function openStudyVaultDB(): Promise<IDBDatabase> {
-    if (dbConnection) return Promise.resolve(dbConnection);
-    if (dbPromise) return dbPromise;
+function openDatabase(name: string, version: number): Promise<IDBDatabase> {
+    const existing = databases.get(name);
+    if (existing) return existing.promise;
 
-    dbPromise = new Promise((resolve, reject) => {
-        const request = indexedDB.open(DB_NAME, DB_VERSION);
+    const promise = new Promise<IDBDatabase>((resolve, reject) => {
+        const request = indexedDB.open(name, version);
+        let abandoned = false;
 
-        request.onupgradeneeded = (event) => {
-            const db = (event.target as IDBOpenDBRequest).result;
-
-            if (!db.objectStoreNames.contains(STORE_SUBJECTS)) {
-                db.createObjectStore(STORE_SUBJECTS, { keyPath: "id" });
+        request.onupgradeneeded = () => {
+            const db = request.result;
+            for (const store of WORKSPACE_STORES) {
+                if (!db.objectStoreNames.contains(store)) db.createObjectStore(store, { keyPath: "id" });
             }
-            if (!db.objectStoreNames.contains(STORE_RESOURCES)) {
-                db.createObjectStore(STORE_RESOURCES, { keyPath: "id" });
-            }
-            if (!db.objectStoreNames.contains(STORE_FILES)) {
-                db.createObjectStore(STORE_FILES, { keyPath: "id" });
-            }
-            if (!db.objectStoreNames.contains(STORE_NOTES)) {
-                db.createObjectStore(STORE_NOTES, { keyPath: "id" });
-            }
-            if (!db.objectStoreNames.contains(STORE_FOLDERS)) {
-                db.createObjectStore(STORE_FOLDERS, { keyPath: "id" });
-            }
+            if (version >= 3 && !db.objectStoreNames.contains(STORE_SYNC_RECOVERY)) db.createObjectStore(STORE_SYNC_RECOVERY, { keyPath: "id" });
+            if (version >= 4 && !db.objectStoreNames.contains(STORE_PDF_INDEX)) db.createObjectStore(STORE_PDF_INDEX, { keyPath: "id" });
+            if (version >= 5 && !db.objectStoreNames.contains(STORE_BACKUP_JOURNAL)) db.createObjectStore(STORE_BACKUP_JOURNAL, { keyPath: "id" });
         };
 
         request.onsuccess = () => {
             const db = request.result;
-            dbConnection = db;
+            if (abandoned) { db.close(); return; }
+            entry.connection = db;
             db.onversionchange = () => {
                 db.close();
-                dbConnection = null;
-                dbPromise = null;
+                if (databases.get(name) === entry) databases.delete(name);
             };
             resolve(db);
         };
 
         request.onerror = () => {
-            dbPromise = null;
+            if (databases.get(name) === entry) databases.delete(name);
             reject(new Error(`IndexedDB open failed: ${request.error?.message ?? "unknown error"}`));
         };
 
         request.onblocked = () => {
-            dbPromise = null;
-            reject(new Error("IndexedDB upgrade blocked by another StudyVault tab. Please close other StudyVault tabs and reload."));
+            abandoned = true;
+            if (databases.get(name) === entry) databases.delete(name);
+            reject(new Error("IndexedDB upgrade blocked by another StudyVault tab. Close other StudyVault tabs and reload."));
         };
     });
-
-    return dbPromise;
+    const entry: DatabaseEntry = { promise };
+    databases.set(name, entry);
+    void promise.catch(() => {
+        if (databases.get(name) === entry) databases.delete(name);
+    });
+    return promise;
 }
 
-/** Test-only lifecycle hook; production always uses the real database name. */
-export function resetStudyVaultDBForTests(): void {
-    if (!IS_TEST) return;
-    dbConnection?.close();
-    dbConnection = null;
-    dbPromise = null;
+/** All normal operations use the authenticated account's own database. */
+export function openStudyVaultDB(): Promise<IDBDatabase> {
+    return openDatabase(workspaceDatabaseName(DB_NAME), DB_VERSION);
+}
+
+/** Legacy data is accessible only through an explicit recovery service. */
+export function openLegacyStudyVaultDB(): Promise<IDBDatabase> {
+    return openDatabase(DB_NAME, LEGACY_DB_VERSION);
+}
+
+/** Test-only: close every database opened by the test and return its names for cleanup. */
+export function resetStudyVaultDBForTests(): string[] {
+    if (!IS_TEST) return [];
+    const names = [...databases.keys()];
+    for (const entry of databases.values()) entry.connection?.close();
+    databases.clear();
+    return names;
 }

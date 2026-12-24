@@ -1,3 +1,4 @@
+import { isPdfSourceRef } from "./documentCore";
 import type { Folder, Note, NoteStatus, TipTapDocument } from "../types/note";
 import type { Subject } from "../Subjects";
 import {
@@ -40,6 +41,7 @@ function validateNote(note: Note): void {
     if (!isValidTipTapDocument(note.content)) {
         throw new NoteStorageError("Note content must be a valid TipTap document.");
     }
+    if (note.documentSources !== undefined && (!Array.isArray(note.documentSources) || note.documentSources.length>100 || !note.documentSources.every(isPdfSourceRef))) throw new NoteStorageError("Note has invalid PDF source references.");
     if (!Array.isArray(note.tags) || !Array.isArray(note.linkedNoteIds)) {
         throw new NoteStorageError("Note tags and linkedNoteIds must be arrays.");
     }
@@ -117,6 +119,8 @@ function normalizeStoredNote(
     if (!isValidDateString(value.createdAt)) issues.push("missing created date recovered");
     if (!isValidDateString(value.updatedAt)) issues.push("missing updated date recovered");
 
+    const documentSources=Array.isArray(value.documentSources)?value.documentSources.filter(isPdfSourceRef).slice(0,100):[];
+    if(value.documentSources!==undefined&&(!Array.isArray(value.documentSources)||documentSources.length!==value.documentSources.length))issues.push("invalid PDF source references");
     return {
         note: {
             id: value.id,
@@ -131,6 +135,7 @@ function normalizeStoredNote(
             status: isNoteStatus(value.status) ? value.status : "active",
             createdAt,
             updatedAt,
+            ...(documentSources.length?{documentSources}:{}),
             linkedNoteIds: Array.isArray(value.linkedNoteIds)
                 ? value.linkedNoteIds.filter((id): id is string => typeof id === "string")
                 : [],

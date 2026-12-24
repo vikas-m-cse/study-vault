@@ -1,3 +1,5 @@
+import { newMutation } from "./cloudRevision";
+import { workspaceStorage } from "./workspaceScope";
 import type { Resource } from "../types/resource";
 import type { Subject } from "../Subjects";
 import type { Note, Folder } from "../types/note";
@@ -10,17 +12,18 @@ import {
     type WorkspaceCollection,
 } from "./cloudSync";
 
+type CoreCollection=Exclude<WorkspaceCollection,"study_state">;
 const TIMETABLE_PLAN_KEY = "studyvault-daily-timetable-v1";
 const TIMETABLE_COMPLETION_KEY = "studyvault-timetable-completions-v1";
 
 export type MigrationSummary = {
-    uploaded: Record<WorkspaceCollection, number>;
+    uploaded: Record<CoreCollection, number>;
     skipped: number;
     attachmentsUploaded: number;
 };
 
 type LocalRecord = {
-    collection: WorkspaceCollection;
+    collection: CoreCollection;
     id: string;
     data: unknown;
     updatedAt: string;
@@ -29,7 +32,7 @@ type LocalRecord = {
 
 function parseLocalJson(key: string): unknown {
     try {
-        const raw = localStorage.getItem(key);
+        const raw = workspaceStorage.getItem(key);
         return raw ? JSON.parse(raw) as unknown : null;
     } catch (error) {
         throw new Error(`Could not read local timetable data (${key}). Nothing was uploaded.`, { cause: error });
@@ -49,7 +52,7 @@ function timestampOf(value: unknown): string {
 }
 
 function recordsFromArray<T extends { id: string | number }>(
-    collection: WorkspaceCollection,
+    collection: CoreCollection,
     values: T[]
 ): LocalRecord[] {
     return values.map((value) => ({
@@ -115,7 +118,7 @@ export async function migrateLocalWorkspaceToCloud(): Promise<MigrationSummary> 
         });
     }
 
-    const collections: WorkspaceCollection[] = [
+    const collections: CoreCollection[] = [
         "subjects", "resources", "notes", "folders", "timetable", "timetable_completions",
     ];
 
@@ -143,7 +146,7 @@ export async function migrateLocalWorkspaceToCloud(): Promise<MigrationSummary> 
             const localData = local?.collection === "resources" && local.data && typeof local.data === "object"
                 ? { ...(local.data as Record<string, unknown>), cloudFilePath: undefined }
                 : local?.data;
-            if (!local || JSON.stringify(localData) !== JSON.stringify(remoteData)) {
+            if (remote.deleted_at || !local || JSON.stringify(localData) !== JSON.stringify(remoteData)) {
                 throw new Error(
                     "This account already has different cloud workspace data. Migration stopped to prevent overwriting or mixing data."
                 );
@@ -152,7 +155,7 @@ export async function migrateLocalWorkspaceToCloud(): Promise<MigrationSummary> 
         }
     }
 
-    const uploaded: Record<WorkspaceCollection, number> = {
+    const uploaded: Record<CoreCollection, number> = {
         subjects: 0,
         resources: 0,
         notes: 0,
@@ -182,7 +185,7 @@ export async function migrateLocalWorkspaceToCloud(): Promise<MigrationSummary> 
             continue;
         }
 
-        await pushWorkspaceRecord(record.collection, record.id, data, record.updatedAt);
+        await pushWorkspaceRecord(record.collection, record.id, data, newMutation(existing?.revision ?? 0));
         if (!existingCloudKeys.has(key)) uploaded[record.collection] += 1;
     }
 
@@ -195,7 +198,7 @@ export async function migrateLocalWorkspaceToCloud(): Promise<MigrationSummary> 
 
 
 export type LocalCloudMergeSummary = {
-    uploaded: Record<WorkspaceCollection, number>;
+    uploaded: Record<CoreCollection, number>;
     skippedExistingCloud: number;
     attachmentsUploaded: number;
 };
@@ -234,13 +237,13 @@ export async function mergeLocalWorkspaceMissingToCloud(): Promise<LocalCloudMer
         localRecords.push({ collection: "timetable_completions", id: "by-date", data: completions, updatedAt: new Date().toISOString() });
     }
 
-    const collections: WorkspaceCollection[] = [
+    const collections: CoreCollection[] = [
         "subjects", "resources", "notes", "folders", "timetable", "timetable_completions",
     ];
     const snapshots = await Promise.all(collections.map((collection) => pullWorkspaceCollection(collection)));
     const cloudKeys = new Set(snapshots.flat().map((remote) => `${remote.collection}:${remote.record_id}`));
 
-    const uploaded: Record<WorkspaceCollection, number> = {
+    const uploaded: Record<CoreCollection, number> = {
         subjects: 0, resources: 0, notes: 0, folders: 0, timetable: 0, timetable_completions: 0,
     };
     let skippedExistingCloud = 0;
@@ -260,7 +263,7 @@ export async function mergeLocalWorkspaceMissingToCloud(): Promise<LocalCloudMer
             attachmentsUploaded += 1;
         }
 
-        await pushWorkspaceRecord(record.collection, record.id, data, record.updatedAt);
+        await pushWorkspaceRecord(record.collection, record.id, data, newMutation());
         cloudKeys.add(key);
         uploaded[record.collection] += 1;
     }

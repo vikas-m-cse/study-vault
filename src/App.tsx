@@ -1,24 +1,50 @@
+import PasswordRecoveryScreen from "./components/PasswordRecoveryScreen";
+import { recoveryRequested,verifiedRecoveryAccount,markVerifiedRecovery,clearRecovery } from "./services/passwordRecovery";
+import { downloadAttachment,openWebResource } from "./services/resourceSafety";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, useSyncExternalStore, lazy, Suspense } from "react";
 import type { Session } from "@supabase/supabase-js";
 import AuthScreen from "./components/AuthScreen";
+import WorkspaceGate from "./components/WorkspaceGate";
+import WorkspaceLockGate from "./components/WorkspaceLockGate";
+const IncomingSyncCenter=lazy(()=>import("./components/IncomingSyncCenter"));
+import { markLocalDraft, finishLocalDraft } from "./services/localDraftGuard";
+import { hasWorkspaceLease } from "./services/workspaceLease";
+import { isSyncReviewRequested, openSyncReview } from "./services/syncReviewMode";
+import { bindWorkspaceAccount, getWorkspaceAccountId, SUBJECTS_INITIALIZED_KEY, workspaceStorage } from "./services/workspaceScope";
 import { isSupabaseConfigured, supabase } from "./lib/supabase";
-import { Sidebar } from "./components/Sidebar";
+import { Sidebar, MobileNavigation } from "./components/Sidebar";
+import { useCompactLayout } from "./services/useCompactLayout";
+import { hasOpenModal } from "./services/useModalFocus";
+import { loadWorkspacePreferences,saveWorkspacePreferences,type WorkspacePreferences } from "./services/workspacePreferences";
+import { WorkspaceBoundary,WorkspaceLoading } from "./components/WorkspaceBoundary";
+import WorkspaceSettings from "./components/WorkspaceSettings";
 import { Topbar } from "./components/Topbar";
-import { GlobalSearch } from "./components/GlobalSearch";
+const GlobalSearch=lazy(()=>import("./components/GlobalSearch").then(module=>({default:module.GlobalSearch})));
 import Dashboard from "./Dashboard";
-import Resources from "./Resources";
-import Notes from "./Notes";
-import { AddResourceModal } from "./components/AddResourceModal";
+const Resources=lazy(()=>import("./Resources"));
+const Notes=lazy(()=>import("./Notes"));
+const AddResourceModal=lazy(()=>import("./components/AddResourceModal").then(module=>({default:module.AddResourceModal})));
 import type { Resource } from "./types/resource";
 import type { SearchResult } from "./services/search";
-import Subjects, { type Subject } from "./Subjects";
-import Review from "./Review";
-import Progress from "./Progress";
-import DailyTimetable from "./DailyTimetable";
-import FocusCockpit from "./FocusCockpit";
-import BackupCenter from "./components/BackupCenter";
-import StudyVaultToolbar from "./components/StudyVaultToolbar";
+import type { Subject } from "./Subjects";
+const Subjects=lazy(()=>import("./Subjects"));
+const Review=lazy(()=>import("./Review"));
+const Progress=lazy(()=>import("./Progress"));
+const DailyTimetable=lazy(()=>import("./DailyTimetable"));
+const AdaptivePlanner=lazy(()=>import("./AdaptivePlanner"));
+const ExamPrep=lazy(()=>import("./ExamPrep"));
+const Knowledge=lazy(()=>import("./Knowledge"));
+import type { PdfFocus, PdfSourceRef } from "./types/document";
+import { isPdfResource } from "./services/documentCore";
+const Documents=lazy(()=>import("./Documents"));
+const StudyAssistant=lazy(()=>import("./StudyAssistant"));
+const FocusCockpit=lazy(()=>import("./FocusCockpit"));
+const BackupCenter=lazy(()=>import("./components/BackupCenter"));
+import OfflineCenter from "./components/OfflineCenter";
+import { offlineStatus,subscribeOffline } from "./services/offline";
+const CloudConflictCenter=lazy(()=>import("./components/CloudConflictCenter"));
+const StudyVaultToolbar=lazy(()=>import("./components/StudyVaultToolbar"));
 import {
     isStorageAvailable,
     loadResources,
@@ -29,13 +55,13 @@ import {
 } from "./services/storage";
 import "./App.css";
 import "./premium-motion.css";
-import "./focus-cockpit.css";
 import { migrateLocalWorkspaceToCloud, mergeLocalWorkspaceMissingToCloud, type MigrationSummary } from "./services/localWorkspaceMigration";
 import {
     restoreCloudWorkspaceToLocal,
     mergeCloudWorkspaceToLocal,
 } from "./services/cloudRestore";
-import { syncSubjectChanges, syncResource, syncResourceDeletion, flushPendingCloudSync } from "./services/cloudAutoSync";
+import { checkCloudReadiness, type CloudReadiness } from "./services/cloudSync";
+import { syncSubjectChanges, syncResource, syncResourceDeletion, flushPendingCloudSync, getPendingCloudChanges, SYNC_QUEUE_EVENT } from "./services/cloudAutoSync";
 
 // ---------------------------------------------------------------------------
 // Default subjects shown on first launch (before any user data is saved)
@@ -75,64 +101,139 @@ const DEFAULT_SUBJECTS: Subject[] = [
 function App() {
     const [session, setSession] = useState<Session | null>(null);
     const [authLoading, setAuthLoading] = useState(Boolean(supabase));
-    const [migrationBusy, setMigrationBusy] = useState(false);
-    const [migrationMessage, setMigrationMessage] = useState<string | null>(null);
-    const [shouldPersistSubjects, setShouldPersistSubjects] = useState(false);
-    const previousSubjectsRef = useRef<Subject[]>([]);
+    const [scopeError, setScopeError] = useState<string | null>(null);
+    const [recoveryRoute,setRecoveryRoute]=useState(recoveryRequested);
+    const [recoveryAccount,setRecoveryAccount]=useState(verifiedRecoveryAccount);
+    const recoveryActive=useRef(recoveryRoute);
 
     useEffect(() => {
         if (!supabase) return;
-
         let active = true;
-        const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-            if (!active) return;
-            setSession(nextSession);
-            setAuthLoading(false);
-        });
+        let observedAuthEvent = false;
 
+        function applySession(nextSession: Session | null) {
+            if (!active) return;
+            const bound = getWorkspaceAccountId();
+            if (bound && nextSession?.user.id !== bound) {
+                // Do not rebind in this runtime: old asynchronous writes may still exist.
+                setSession(null);
+                setAuthLoading(true);
+                window.location.reload();
+                return;
+            }
+            try {
+                if (nextSession&&!recoveryActive.current) bindWorkspaceAccount(nextSession.user.id);
+                setSession(nextSession);
+                setAuthLoading(false);
+            } catch (error) {
+                setScopeError(error instanceof Error ? error.message : "Could not safely open this account.");
+                setSession(null);
+                setAuthLoading(false);
+            }
+        }
+
+        const { data: { subscription } } = supabase.auth.onAuthStateChange((event, nextSession) => {
+            if(event==="PASSWORD_RECOVERY"&&nextSession){recoveryActive.current=true;markVerifiedRecovery(nextSession.user.id);setRecoveryRoute(true);setRecoveryAccount(nextSession.user.id);}
+            observedAuthEvent = true;
+            applySession(nextSession);
+        });
         supabase.auth.getSession().then(({ data, error }) => {
-            if (!active) return;
-            if (error) console.error("[StudyVault] Could not restore auth session:", error);
-            setSession(data.session);
-            setAuthLoading(false);
+            if (!active || observedAuthEvent) return;
+            if (error) {
+                console.error("[StudyVault] Could not restore auth session:", error);
+                applySession(null);
+                return;
+            }
+            applySession(data.session);
+        }).catch(error => {
+            if (!active || observedAuthEvent) return;
+            console.error("[StudyVault] Could not restore auth session:", error);
+            applySession(null);
         });
-
-        return () => {
-            active = false;
-            subscription.unsubscribe();
-        };
+        return () => { active = false; subscription.unsubscribe(); };
     }, []);
 
+    if (scopeError) return <div className="app-layout"><div className="app-loading"><p role="alert">{scopeError}</p><button type="button" onClick={() => window.location.reload()}>Reload StudyVault</button></div></div>;
+    if (authLoading) return <div className="app-layout"><div className="app-loading"><p>Checking your StudyVault session…</p></div></div>;
+    if(recoveryRoute){
+        const verified=Boolean(session&&recoveryAccount===session.user.id&&supabase);
+        return <PasswordRecoveryScreen email={session?.user.email} verified={verified}
+            onUpdate={async password=>{
+                if(!verified||!supabase||!session)throw new Error("Recovery session unavailable.");
+                const {data,error}=await supabase.auth.getUser();
+                if(error||data.user?.id!==session.user.id)throw new Error("Recovery account changed.");
+                const updated=await supabase.auth.updateUser({password});if(updated.error)throw updated.error;
+            }}
+            onExit={async()=>{
+                // Remove the intent before sign-out triggers a reload. If sign-out fails,
+                // restore the verified intent and keep the recovery gate closed.
+                clearRecovery();
+                try{if(supabase&&session){const result=await supabase.auth.signOut({scope:verified?"global":"local"});if(result.error)throw result.error;}}
+                catch(error){if(recoveryAccount)markVerifiedRecovery(recoveryAccount);throw error;}
+                window.location.replace(window.location.origin+"/");
+            }}/>;
+    }
+    if (!isSupabaseConfigured || !session) return <AuthScreen />;
 
-    // Retry durable cloud writes whenever the app starts, reconnects, or returns to the foreground.
-    useEffect(() => {
-        if (!session || !supabase) return;
+    return (
+        <WorkspaceLockGate accountId={session.user.id} onSignOut={async () => {
+            if (!supabase) return;
+            const { error } = await supabase.auth.signOut();
+            if (error) throw error;
+            window.location.reload();
+        }}>
+        <WorkspaceGate accountLabel={session.user.email ?? "Your account"} onSignOut={async () => {
+            if (!supabase) return;
+            const { error } = await supabase.auth.signOut();
+            if (error) throw error;
+        }}>
+            <WorkspaceEntry session={session} />
+        </WorkspaceGate>
+        </WorkspaceLockGate>
+    );
+}
 
-        const retry = () => {
-            void flushPendingCloudSync().then(({ pending }) => {
-                if (pending > 0) {
-                    setMigrationMessage(`Cloud backup has ${pending} change(s) waiting to sync. StudyVault will retry automatically.`);
-                }
-            }).catch((error) => {
-                console.warn("[StudyVault] Automatic cloud retry could not run:", error);
-            });
-        };
+function WorkspaceEntry({ session }: { session: Session }) {
+    return isSyncReviewRequested(session.user.id) ? <WorkspaceBoundary page="cloud sync"><Suspense fallback={<WorkspaceLoading page="cloud sync"/>}><IncomingSyncCenter /></Suspense></WorkspaceBoundary> : <WorkspaceApp session={session} />;
+}
 
-        retry();
-        const handleOnline = () => retry();
-        const handleVisibility = () => {
-            if (document.visibilityState === "visible") retry();
-        };
-        window.addEventListener("online", handleOnline);
-        document.addEventListener("visibilitychange", handleVisibility);
-        const interval = window.setInterval(retry, 30_000);
+function WorkspaceApp({ session }: { session: Session }) {
+    const [migrationBusy, setMigrationBusy] = useState(false);
+    const [migrationMessage, setMigrationMessage] = useState<string | null>(null);
+    const [pendingCloudChanges,setPendingCloudChanges]=useState<number|null>(null);
+    const [conflictCount,setConflictCount]=useState(0);
+    const [queueIssue,setQueueIssue]=useState("");
+    const [syncing,setSyncing]=useState(false);
+    const [cloudReadiness,setCloudReadiness]=useState<CloudReadiness>("checking");
+    const retryBusy=useRef(false);
+    const [isConflictCenterOpen, setIsConflictCenterOpen] = useState(false);
+    const [shouldPersistSubjects, setShouldPersistSubjects] = useState(false);
+    const previousSubjectsRef = useRef<Subject[]>([]);
+    const subjectDraftToken = useRef<string | null>(null);
 
-        return () => {
-            window.removeEventListener("online", handleOnline);
-            document.removeEventListener("visibilitychange", handleVisibility);
-            window.clearInterval(interval);
-        };
-    }, [session?.user.id]);
+    const refreshQueue=useCallback(()=>{
+        try{const pending=getPendingCloudChanges();setPendingCloudChanges(pending.length);setConflictCount(pending.filter(p=>p.conflict).length);setQueueIssue("");}
+        catch(e){setPendingCloudChanges(null);setConflictCount(0);setQueueIssue(e instanceof Error?e.message:"Could not verify pending cloud changes.");}
+    },[]);
+    const retryPending=useCallback(()=>{
+        if(!supabase||retryBusy.current||!navigator.onLine){refreshQueue();return;}
+        retryBusy.current=true;setSyncing(true);
+        void checkCloudReadiness().then(async readiness=>{
+            setCloudReadiness(readiness);
+            if(readiness==="ready"&&navigator.onLine)await flushPendingCloudSync();
+        }).catch(error=>console.warn("[StudyVault] Automatic cloud retry could not run:",error)).finally(()=>{retryBusy.current=false;setSyncing(false);refreshQueue();});
+    },[refreshQueue]);
+    // Retry when the authenticated app is open; background sync is not required or assumed.
+    useEffect(()=>{
+        queueMicrotask(()=>{refreshQueue();retryPending();});
+        const visible=()=>{if(document.visibilityState==="visible")retryPending();};
+        window.addEventListener(SYNC_QUEUE_EVENT,refreshQueue);
+        window.addEventListener("online",retryPending);
+        window.addEventListener("offline",refreshQueue);
+        document.addEventListener("visibilitychange",visible);
+        const timer=window.setInterval(retryPending,30_000);
+        return ()=>{window.removeEventListener(SYNC_QUEUE_EVENT,refreshQueue);window.removeEventListener("online",retryPending);window.removeEventListener("offline",refreshQueue);document.removeEventListener("visibilitychange",visible);window.clearInterval(timer);};
+    },[refreshQueue,retryPending,session.user.id]);
 
     const handleCloudMigration = useCallback(async () => {
         const confirmed = window.confirm(
@@ -228,28 +329,59 @@ function App() {
     const handleSignOut = useCallback(async () => {
         if (!supabase) return;
         const { error } = await supabase.auth.signOut();
-        if (error) console.error("[StudyVault] Sign out failed:", error);
+        if (error) {console.error("[StudyVault] Sign out failed:", error);setMigrationMessage("Could not sign out. Reconnect and try again.");}
+        else window.location.reload();
     }, []);
 
     const [activePage, setActivePage] = useState("Dashboard");
+    const compact=useCompactLayout();
+    const [mobileNav,setMobileNav]=useState(false);
+    const [online,setOnline]=useState(navigator.onLine);
+    const [preferences,setPreferences]=useState(loadWorkspacePreferences);
+    const offlineState=useSyncExternalStore(subscribeOffline,()=>offlineStatus().state,()=>"unsupported" as const);
+    const previousPage=useRef(activePage);
+    useEffect(()=>{
+        const update=()=>setOnline(navigator.onLine);
+        window.addEventListener("online",update);window.addEventListener("offline",update);
+        return ()=>{window.removeEventListener("online",update);window.removeEventListener("offline",update);};
+    },[]);
+    useEffect(()=>{
+        document.title="StudyVault — "+activePage;
+        if(previousPage.current!==activePage){
+            previousPage.current=activePage;
+            const timer=window.setTimeout(()=>{const main=document.getElementById("workspace-main");main?.focus({preventScroll:true});document.documentElement.scrollTop=0;document.body.scrollTop=0;},0);
+            return ()=>window.clearTimeout(timer);
+        }
+    },[activePage]);
+    useEffect(()=>{document.documentElement.toggleAttribute("data-ws-reduce-motion",preferences.reduceMotion);return ()=>document.documentElement.removeAttribute("data-ws-reduce-motion");},[preferences.reduceMotion]);
+    function changePreferences(next:WorkspacePreferences){
+        try{saveWorkspacePreferences(next);setPreferences(next);}
+        catch{setMigrationMessage("The appearance preference could not be saved. Previous settings remain unchanged.");}
+    }
+    const [documentFocus,setDocumentFocus]=useState<PdfFocus|null>(null);
+    const [knowledgeFocus,setKnowledgeFocus]=useState<string|null>(null);
+    const [examFocus,setExamFocus]=useState<{subjectId:number;topicId:string}|null>(null);
+    const [reviewNoteId, setReviewNoteId] = useState<string | null>(null);
+    const [reviewReturnPage,setReviewReturnPage]=useState<"Study Planner"|"Progress"|"Dashboard">("Study Planner");
+    const [plannedReviewIds, setPlannedReviewIds] = useState<string[] | null>(null);
 
+    const [subjectTargetId, setSubjectTargetId] = useState<number | null>(null);
     const navigate = useCallback((page: string) => {
+        setMobileNav(false);
         if (page === activePage) return;
 
-        const update = () => setActivePage(page);
-        if ("startViewTransition" in document) {
-            document.startViewTransition(update);
-        } else {
-            update();
-        }
+        if (page !== "Documents") setDocumentFocus(null);
+        if (page !== "Subjects") setSubjectTargetId(null);
+        if (page !== "Knowledge") setKnowledgeFocus(null);
+        if (page !== "Exam Prep") setExamFocus(null);
+        if (page !== "Review") { setPlannedReviewIds(null); setReviewNoteId(null); }
+        setActivePage(page);
     }, [activePage]);
     const [isSearchOpen, setIsSearchOpen] = useState(false);
     const [isBackupOpen, setIsBackupOpen] = useState(false);
     const [searchQuery, setSearchQuery] = useState("");
     const [notesTarget, setNotesTarget] = useState<{ noteId?: string; folderId?: string } | null>(null);
-    const [reviewNoteId, setReviewNoteId] = useState<string | null>(null);
     const [resourceTargetId, setResourceTargetId] = useState<string | null>(null);
-    const [subjectTargetId, setSubjectTargetId] = useState<number | null>(null);
     const storageAvailable = isStorageAvailable();
 
     // null = still loading from IndexedDB
@@ -260,7 +392,11 @@ function App() {
         () => storageAvailable ? null : []
     );
 
+    const openPdf=useCallback((id:string,source?:PdfSourceRef)=>{setResourceTargetId(null);setDocumentFocus({resourceId:id,page:source?.page,source});navigate("Documents");},[navigate]);
+    const openMaterial=useCallback((id:string)=>{const resource=resources?.find(r=>r.id===id);if(resource&&isPdfResource(resource))openPdf(id);else{setResourceTargetId(id);navigate("My Resources");}},[resources,openPdf,navigate]);
+    const openDocumentSource=useCallback((source:PdfSourceRef)=>openPdf(source.resourceId,source),[openPdf]);
     const [isAddResourceOpen, setIsAddResourceOpen] = useState(false);
+    const [addResourceSubjectId,setAddResourceSubjectId]=useState<number|undefined>(undefined);
     const [editingResource, setEditingResource] = useState<Resource | null>(null);
     const [storageError, setStorageError] = useState<string | null>(
         () => storageAvailable
@@ -289,8 +425,8 @@ function App() {
                 // Keep starter subjects in memory only until the user edits them.
                 // A fresh device must remain empty so cloud restore can populate it.
                 previousSubjectsRef.current = savedSubjects;
-                setShouldPersistSubjects(savedSubjects.length > 0);
-                setSubjects(savedSubjects.length > 0 ? savedSubjects : DEFAULT_SUBJECTS);
+                setShouldPersistSubjects(false); // Opening an existing workspace is not a new edit.
+                setSubjects(savedSubjects.length > 0 || workspaceStorage.getItem(SUBJECTS_INITIALIZED_KEY) === "true" ? savedSubjects : DEFAULT_SUBJECTS);
                 setResources(savedResources);
             } catch (err) {
                 if (cancelled) return;
@@ -315,11 +451,15 @@ function App() {
         if (subjects === null || !shouldPersistSubjects) return;
         if (!isStorageAvailable()) return;
 
+        const token = subjectDraftToken.current;
         saveSubjects(subjects).then(async () => {
+            workspaceStorage.setItem(SUBJECTS_INITIALIZED_KEY, "true");
             const previous = previousSubjectsRef.current;
             previousSubjectsRef.current = subjects;
             try {
-                await syncSubjectChanges(subjects, previous);
+                const syncing = syncSubjectChanges(subjects, previous);
+                if (token) finishLocalDraft("subjects", token);
+                await syncing;
             } catch (err) {
                 console.error("[StudyVault] Cloud subject sync failed; local data is safe:", err);
                 setMigrationMessage("Saved on this device. Cloud subject sync will need a retry.");
@@ -331,6 +471,7 @@ function App() {
 
     useEffect(() => {
         const handleShortcut = (event: KeyboardEvent) => {
+            if(event.defaultPrevented||event.repeat||hasOpenModal())return;
             if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
                 event.preventDefault();
                 setIsSearchOpen(true);
@@ -352,11 +493,13 @@ function App() {
     // -----------------------------------------------------------------------
 
     const handleAddResource = useCallback(() => {
+        setAddResourceSubjectId(undefined);
         setEditingResource(null);
         setIsAddResourceOpen(true);
     }, []);
 
     const handleEditResource = useCallback((resource: Resource) => {
+        setAddResourceSubjectId(undefined);
         setEditingResource(resource);
         setIsAddResourceOpen(true);
     }, []);
@@ -395,23 +538,16 @@ function App() {
     const handleOpenTimetableResource = useCallback((id: string) => {
         const resource = resources?.find((item) => item.id === id);
         if (!resource) return;
+        if (isPdfResource(resource)) { openPdf(id); return; }
 
-        // Open files and external links directly in the user gesture so the
-        // browser does not treat the new tab as a popup. Notes open in-app.
-        if (resource.type !== "Note" && resource.file) {
-            const fileUrl = URL.createObjectURL(resource.file);
-            window.open(fileUrl, "_blank", "noopener,noreferrer");
-            window.setTimeout(() => URL.revokeObjectURL(fileUrl), 60_000);
-            return;
-        }
-        if (resource.type !== "Note" && resource.url) {
-            window.open(resource.url, "_blank", "noopener,noreferrer");
-            return;
-        }
-
+        // External navigation and downloads occur only in the user's gesture.
+        try{
+            if(resource.type!=="Note"&&resource.file){downloadAttachment(resource.file,resource.file.name);return;}
+            if(resource.type!=="Note"&&resource.url){openWebResource(resource.url);return;}
+        }catch(error){setMigrationMessage(error instanceof Error?error.message:"Could not open this resource.");return;}
         setResourceTargetId(id);
         navigate("My Resources");
-    }, [resources, navigate]);
+    }, [resources, navigate, openPdf]);
 
     const handleDeleteResource = useCallback(async (id: string) => {
         if (!isStorageAvailable()) {
@@ -444,6 +580,7 @@ function App() {
 
     const handleSetSubjects: React.Dispatch<React.SetStateAction<Subject[]>> = useCallback(
         (action) => {
+            subjectDraftToken.current = markLocalDraft("subjects");
             setShouldPersistSubjects(true);
             setSubjects((prev) => {
                 const current = prev ?? DEFAULT_SUBJECTS;
@@ -453,6 +590,22 @@ function App() {
         []
     );
 
+    // Starter subjects stay virtual until a user explicitly adds material to one.
+    // Adopt them at that point so noteStorage's subject relationship is valid.
+    async function ensureSubjectStored(id:number) {
+        const stored=await loadSubjects();
+        if(stored.some(subject=>subject.id===id))return;
+        if(!subjects?.some(subject=>subject.id===id)||stored.length||workspaceStorage.getItem(SUBJECTS_INITIALIZED_KEY)==="true")throw new Error("The selected subject has not been saved yet.");
+        const token=markLocalDraft("subjects");
+        try {
+            await saveSubjects(subjects);
+            workspaceStorage.setItem(SUBJECTS_INITIALIZED_KEY,"true");
+            previousSubjectsRef.current=subjects;
+            const syncing=syncSubjectChanges(subjects,stored);
+            void syncing.catch(error=>console.error("[StudyVault] Starter subjects stored locally; cloud sync pending:",error));
+        } finally { finishLocalDraft("subjects",token); }
+    }
+
     const handleSearchSelect = useCallback((result: SearchResult) => {
         setSearchQuery("");
         setIsSearchOpen(false);
@@ -461,8 +614,7 @@ function App() {
             setNotesTarget(result.legacy ? { noteId: result.id } : { noteId: result.id });
             navigate("Notes");
         } else if (result.type === "Resource") {
-            setResourceTargetId(result.id);
-            navigate("My Resources");
+            openMaterial(result.id);
         } else if (result.type === "Subject") {
             setSubjectTargetId(Number(result.id));
             navigate("Subjects");
@@ -470,16 +622,7 @@ function App() {
             setNotesTarget({ folderId: result.id });
             navigate("Notes");
         }
-    }, [navigate]);
-
-    // Authentication is required before the local workspace is opened.
-    if (authLoading) {
-        return <div className="app-layout"><div className="app-loading"><p>Checking your StudyVault session…</p></div></div>;
-    }
-
-    if (!isSupabaseConfigured || !session) {
-        return <AuthScreen />;
-    }
+    }, [navigate,openMaterial]);
 
     // -----------------------------------------------------------------------
     // Loading guard — show nothing until IndexedDB data is ready
@@ -500,48 +643,60 @@ function App() {
     // -----------------------------------------------------------------------
 
     return (
-        <div className="app-layout">
-            <Sidebar activePage={activePage} onNavigate={navigate} />
-
-            <main className="main-content">
-                <div className="auth-session-bar">
-                    <span>{session.user.email ?? "Signed in"}</span>
-                    <button type="button" onClick={handleCloudMigration} disabled={migrationBusy}>{migrationBusy ? "Working…" : "Migrate local data to cloud"}</button>
-                    <button type="button" onClick={handleMergeLocalToCloud} disabled={migrationBusy}>{migrationBusy ? "Working…" : "Back up missing local data to cloud"}</button>
-                    <button type="button" onClick={handleMergeCloudWorkspace} disabled={migrationBusy}>{migrationBusy ? "Working…" : "Merge missing workspace data from cloud"}</button>
-                    <button type="button" onClick={handleCloudRestore} disabled={migrationBusy}>{migrationBusy ? "Working…" : "Restore cloud data"}</button>
-                    <button type="button" onClick={handleSignOut}>Sign out</button>
-                </div>
-                {migrationMessage && <div className="storage-error-banner" role="status">{migrationMessage}</div>}
-                <Topbar
-                    onAddResource={handleAddResource}
-                    onOpenBackup={() => setIsBackupOpen(true)}
-                    onOpenSearch={() => setIsSearchOpen(true)}
-                    searchQuery={searchQuery}
-                    onSearchQueryChange={setSearchQuery}
-                />
-
-                {storageError && (
-                    <div className="storage-error-banner" role="alert">
-                        <span>⚠ {storageError}</span>
-                    </div>
-                )}
-
-                <section className="page-content">
+        <div className={"ws-layout"+(preferences.reduceMotion?" ws-reduce-motion":"")}>
+            <a className="ws-skip-link" href="#workspace-main">Skip to study content</a>
+            {!compact&&<Sidebar activePage={activePage} onNavigate={navigate} accountLabel={session.user.email}/>}
+            {compact&&mobileNav&&<MobileNavigation activePage={activePage} onNavigate={navigate} accountLabel={session.user.email} onClose={()=>setMobileNav(false)}/>}
+            <div className="ws-content">
+                <Topbar activePage={activePage} compact={compact} navigationOpen={mobileNav} onOpenNavigation={()=>setMobileNav(true)}
+                    onAddResource={handleAddResource} onOpenBackup={()=>setIsBackupOpen(true)} onOpenSearch={()=>setIsSearchOpen(true)}
+                    onOpenSettings={()=>navigate("Settings")} online={online} pending={pendingCloudChanges} conflicts={conflictCount} cloudReadiness={cloudReadiness}/>
+                {offlineState==="update-ready"&&<div className="ws-notice" role="status">An application update is ready. Save your work and close all StudyVault tabs before reopening.<button className="ws-link-button" type="button" onClick={()=>navigate("Settings")}>Device settings</button></div>}
+                {migrationMessage&&<div className="ws-notice" role="status">{migrationMessage}<button type="button" className="ws-link-button" onClick={()=>setMigrationMessage(null)}>Dismiss</button></div>}
+                {storageError&&<div className="ws-notice is-error" role="alert">{storageError}</div>}
+                {queueIssue&&activePage!=="Settings"&&<div className="ws-notice is-error" role="alert">{queueIssue}<button type="button" className="ws-link-button" onClick={()=>navigate("Settings")}>Device settings</button></div>}
+                <main className="ws-page" id="workspace-main" tabIndex={-1}>
+                  <WorkspaceBoundary page={activePage} key={activePage}><Suspense fallback={<WorkspaceLoading page={activePage}/>}>
                     {activePage === "Dashboard" ? (
                         <Dashboard
                             resources={resources}
                             subjects={subjects}
                             onAddResource={handleAddResource}
-                            onOpenReview={() => { setReviewNoteId(null); navigate("Review"); }}
+                            onOpenReview={(ids)=>{setReviewReturnPage("Dashboard");setReviewNoteId(null);setPlannedReviewIds(ids??null);navigate("Review");}}
+                            onOpenPlanner={()=>navigate("Study Planner")}
+                            onOpenFocus={()=>navigate("Focus Cockpit")}
+                            onOpenExam={(subjectId,topicId)=>{setExamFocus(subjectId!==undefined&&topicId?{subjectId,topicId}:null);navigate("Exam Prep");}}
+                            onOpenProgress={()=>navigate("Progress")}
+                            onOpenResources={(id)=>{setResourceTargetId(id??null);navigate("My Resources");}}
+                            onOpenSubject={id=>{setSubjectTargetId(id);navigate("Subjects");}}
+                            onOpenNotes={()=>navigate("Notes")}
+                            onOpenPdf={openPdf}
                         />
+                    ) : activePage === "Study Planner" ? (
+                        <AdaptivePlanner subjects={subjects}
+                            onOpenReview={(ids) => { setReviewReturnPage("Study Planner");setReviewNoteId(null); setPlannedReviewIds(ids); navigate("Review"); }}
+                            onOpenSubject={(id) => { setSubjectTargetId(id); navigate("Subjects"); }}
+                            onOpenTimetable={() => navigate("Timetable")}
+                            onOpenFocus={() => navigate("Focus Cockpit")}
+                            onOpenExamTopic={(subjectId,topicId)=>{setExamFocus({subjectId,topicId});navigate("Exam Prep");}} />
+                    ) : activePage === "Exam Prep" ? (
+                        <ExamPrep subjects={subjects} resources={resources} focusSubjectId={examFocus?.subjectId??null} focusTopicId={examFocus?.topicId??null} onOpenNote={(id)=>{setNotesTarget({noteId:id});navigate("Notes");}} onOpenResource={openMaterial} onOpenDocumentSource={openDocumentSource} onOpenPlanner={()=>navigate("Study Planner")}/>
+                    ) : activePage === "Documents" ? (
+                        <Documents key={JSON.stringify(documentFocus)} resources={resources} subjects={subjects} focus={documentFocus} onOpenNote={id=>{setNotesTarget({noteId:id});navigate("Notes");}} onOpenExam={()=>navigate("Exam Prep")} onOpenResources={()=>navigate("My Resources")}/>
+                    ) : activePage === "Study Assistant" ? (
+                        <StudyAssistant resources={resources} subjects={subjects} onOpenNote={id=>{setNotesTarget({noteId:id});navigate("Notes");}} onOpenDocument={openDocumentSource} onOpenDocuments={()=>navigate("Documents")}/>
+                    ) : activePage === "Knowledge" ? (
+                        <Knowledge subjects={subjects} focusNoteId={knowledgeFocus} onOpenNote={id=>{setNotesTarget({noteId:id});navigate("Notes");}} onOpenReview={id=>{setPlannedReviewIds(null);setReviewNoteId(id);navigate("Review");}}/>
                     ) : activePage === "Subjects" ? (
                         <Subjects
+                            key={subjectTargetId??"subjects"}
                             subjects={subjects}
                             setSubjects={handleSetSubjects}
                             resources={resources}
                             focusSubjectId={subjectTargetId}
-                            onOpenResource={(id) => { setResourceTargetId(id); navigate("My Resources"); }}
+                            onEnsureSubject={ensureSubjectStored}
+                            onAddResource={(id)=>{setAddResourceSubjectId(id);setEditingResource(null);setIsAddResourceOpen(true);}}
+                            onOpenResource={openMaterial}
                             onOpenNote={(id) => { setNotesTarget({ noteId: id }); navigate("Notes"); }}
                         />
                     ) : activePage === "My Resources" ? (
@@ -552,6 +707,7 @@ function App() {
                             onEditResource={handleEditResource}
                             onDeleteResource={handleDeleteResource}
                             focusResourceId={resourceTargetId}
+                            onOpenPdf={openPdf}
                         />
                     ) : activePage === "Notes" ? (
                         <Notes
@@ -560,7 +716,10 @@ function App() {
                             subjects={subjects}
                             openNoteId={notesTarget?.noteId}
                             openFolderId={notesTarget?.folderId}
+                            onOpenDocumentSource={openDocumentSource}
+                            onOpenKnowledge={(noteId)=>{setKnowledgeFocus(noteId);navigate("Knowledge");}}
                             onOpenReview={(noteId) => {
+                                setPlannedReviewIds(null);
                                 setReviewNoteId(noteId);
                                 navigate("Review");
                             }}
@@ -571,9 +730,10 @@ function App() {
                             resources={resources}
                             subjects={subjects}
                             initialFilter="favourites"
+                            onOpenDocumentSource={openDocumentSource}
                         />
                      ) : activePage === "Progress" ? (
-                        <Progress subjects={subjects} onOpenReview={() => navigate("Review")} />
+                        <Progress subjects={subjects} onOpenReview={(ids)=>{setReviewReturnPage("Progress");setReviewNoteId(null);setPlannedReviewIds(ids??null);navigate("Review");}} onOpenExamTopic={(subjectId,topicId)=>{setExamFocus({subjectId,topicId});navigate("Exam Prep");}} onOpenPlanner={()=>navigate("Study Planner")} onOpenFocus={()=>navigate("Focus Cockpit")} onOpenNotes={()=>navigate("Notes")} />
                     ) : activePage === "Focus Cockpit" ? null : activePage === "Timetable" ? (
                         <DailyTimetable resources={resources} subjects={subjects} onOpenResource={handleOpenTimetableResource} />
                     ) : activePage === "Review" ? (
@@ -581,39 +741,47 @@ function App() {
                             resources={resources}
                             subjects={subjects}
                             focusNoteId={reviewNoteId}
+                            plannedConceptIds={plannedReviewIds}
+                            onBackToPlanner={() => navigate(reviewReturnPage)}
+                            plannedReturnLabel={reviewReturnPage==="Progress"?"learning analytics":reviewReturnPage==="Dashboard"?"dashboard":"study planner"}
                         />
-                    ) : (
-                        <div className="page-heading">
-                            <p className="eyebrow">YOUR PERSONAL WORKSPACE</p>
-                            <h1>{activePage}</h1>
-                            <p className="page-description">
-                                Your learning resources, organised in one place.
-                            </p>
-                        </div>
-                    )}
-                    <FocusCockpit subjects={subjects} onOpenReview={() => navigate("Review")} isActive={activePage === "Focus Cockpit"} />
-                </section>
-            </main>
+                    ) : activePage==="Settings" ? (
+                        <WorkspaceSettings account={session.user.email??"Signed in"} preferences={preferences} onPreferences={changePreferences} busy={migrationBusy||syncing} online={online} cloudReady={cloudReadiness==="ready"}
+                            onBackup={()=>setIsBackupOpen(true)} onMigrate={handleCloudMigration} onUploadMissing={handleMergeLocalToCloud} onReceiveMissing={handleMergeCloudWorkspace} onRestore={handleCloudRestore} onSignOut={handleSignOut}>
+                            <OfflineCenter cloudReadiness={cloudReadiness} pending={pendingCloudChanges} conflicts={conflictCount} syncing={syncing} queueIssue={queueIssue} onRetry={retryPending} canReview={cloudReadiness==="ready"&&hasWorkspaceLease()&&!migrationBusy&&!syncing} onReview={()=>{
+                                if(!window.confirm("Save open edits before reviewing cloud changes and study-state checkpoints. StudyVault will reload into the synchronization screen."))return;
+                                try{openSyncReview();}catch(error){setMigrationMessage(error instanceof Error?error.message:"Could not open cloud review.");}
+                            }}/>
+                            {conflictCount>0&&<div className="ws-notice is-error" role="status">{conflictCount} cloud conflict(s) need your decision.<button className="ws-secondary" type="button" onClick={()=>setIsConflictCenterOpen(true)}>Review sync conflicts</button></div>}
+                        </WorkspaceSettings>
+                    ):null}
+                  </Suspense></WorkspaceBoundary>
+                  <WorkspaceBoundary page="Focus Cockpit"><Suspense fallback={activePage==="Focus Cockpit"?<WorkspaceLoading page="Focus Cockpit"/>:null}><FocusCockpit subjects={subjects} onOpenReview={()=>navigate("Review")} isActive={activePage==="Focus Cockpit"}/></Suspense></WorkspaceBoundary>
+                </main>
+            </div>
 
+            <WorkspaceBoundary page="dialog"><Suspense fallback={<div className="ws-modal-loading" role="status">Opening dialog…</div>}>
             {isAddResourceOpen && (
                 <AddResourceModal
                     subjects={subjects}
                     onClose={handleCloseModal}
                     onSave={handleSaveResource}
                     initialResource={editingResource ?? undefined}
+                    defaultSubjectId={addResourceSubjectId}
                 />
             )}
 
             {isBackupOpen && <BackupCenter onClose={() => setIsBackupOpen(false)} />}
+            {isConflictCenterOpen && <CloudConflictCenter onClose={() => setIsConflictCenterOpen(false)} />}
 
-            <StudyVaultToolbar
+            {preferences.quickTools&&!compact&&<StudyVaultToolbar
                 activePage={activePage}
                 onNavigate={navigate}
                 onAddResource={handleAddResource}
                 onOpenSearch={() => setIsSearchOpen(true)}
-            />
+            />}
 
-            <GlobalSearch
+            {isSearchOpen&&<GlobalSearch
                 isOpen={isSearchOpen}
                 query={searchQuery}
                 resources={resources}
@@ -624,7 +792,8 @@ function App() {
                     setSearchQuery("");
                 }}
                 onSelect={handleSearchSelect}
-            />
+            />}
+            </Suspense></WorkspaceBoundary>
         </div>
     );
 }

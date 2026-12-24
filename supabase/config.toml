@@ -1,0 +1,7 @@
+project_id = "study-vault"
+
+# The handler independently validates the user's JWT against Supabase Auth.
+# Disabling the legacy gateway JWT check supports current signing keys; do not
+# remove the handler's authenticated admission or durable quota checks.
+[functions.study-assistant]
+verify_jwt = false

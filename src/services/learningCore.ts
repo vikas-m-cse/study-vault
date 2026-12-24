@@ -1,3 +1,5 @@
+import { projectConceptEvents, projectConceptRecord } from "./conceptRecovery";
+import { workspaceStorage } from "./workspaceScope";
 export type QuestionType =
   | "recall"
   | "definition"
@@ -32,6 +34,10 @@ export type ConceptMastery = {
   evidenceCount?: number;
   lastOutcome?: LearningEvent["outcome"];
   lastQuestionType?: QuestionType;
+  /** Genuine optional pre-feedback confidence, paired with the later rating. */
+  preFeedbackCount?: number;
+  preFeedbackConfidenceSum?: number;
+  preFeedbackOutcomeSum?: number;
 };
 
 export type LearningEvent = {
@@ -41,14 +47,20 @@ export type LearningEvent = {
   confidence: number;
   at: number;
   evidenceScore?: number;
+  source?: "review" | "study-tool";
+  /** Entered before feedback, never inferred from the chosen rating. */
+  confidenceBefore?: number;
+  /** Optional schedule details supplied by a spaced-review outcome. */
+  nextReviewAt?: number;
+  reviewLevel?: number;
 };
 
 const STORAGE_KEY = "studyvault-learning-core-v1";
-const EVENT_KEY = "studyvault-learning-events-v1";
+export const EVENT_KEY = "studyvault-learning-events-v1";
 
 function read<T>(key: string, fallback: T): T {
   try {
-    const raw = localStorage.getItem(key);
+    const raw = workspaceStorage.getItem(key);
     return raw ? JSON.parse(raw) as T : fallback;
   } catch {
     return fallback;
@@ -57,7 +69,7 @@ function read<T>(key: string, fallback: T): T {
 
 function write<T>(key: string, value: T) {
   try {
-    localStorage.setItem(key, JSON.stringify(value));
+    workspaceStorage.setItem(key, JSON.stringify(value));
   } catch {
     // Learning data is an enhancement; notes remain stored independently.
   }
@@ -70,16 +82,16 @@ function notifyLearningUpdated() {
 }
 
 export function getMastery(): Record<string, ConceptMastery> {
-  return read<Record<string, ConceptMastery>>(STORAGE_KEY, {});
+  return projectConceptRecord(read<Record<string, ConceptMastery>>(STORAGE_KEY, {}));
 }
 
 export function getLearningEvents(): LearningEvent[] {
-  return read<LearningEvent[]>(EVENT_KEY, []);
+  return projectConceptEvents(read<LearningEvent[]>(EVENT_KEY, []));
 }
 
 export function recordLearningEvent(event: LearningEvent): ConceptMastery {
-  const mastery = getMastery();
-  const current = mastery[event.conceptId] ?? {
+  const mastery = read<Record<string, ConceptMastery>>(STORAGE_KEY, {});
+  const current = projectConceptRecord(mastery)[event.conceptId] ?? {
     attempts: 0,
     correct: 0,
     partial: 0,
@@ -92,27 +104,34 @@ export function recordLearningEvent(event: LearningEvent): ConceptMastery {
     questionTypeAttempts: {},
   };
 
-  current.attempts += 1;
-  current.confidenceSum += event.confidence;
-  current.confidenceCount += 1;
+  // Clone a recovered fallback before updating; the original historical record stays intact.
+  const next = { ...current, dimensionScores: { ...current.dimensionScores }, questionTypeAttempts: { ...current.questionTypeAttempts } };
+  next.attempts += 1;
+  next.confidenceSum += event.confidence;
+  next.confidenceCount += 1;
   if (typeof event.evidenceScore === "number") {
-    current.evidenceSum = (current.evidenceSum ?? 0) + event.evidenceScore;
-    current.evidenceCount = (current.evidenceCount ?? 0) + 1;
+    next.evidenceSum = (next.evidenceSum ?? 0) + event.evidenceScore;
+    next.evidenceCount = (next.evidenceCount ?? 0) + 1;
   }
-  current.lastOutcome = event.outcome;
-  current.lastQuestionType = event.questionType;
-  current.questionTypeAttempts[event.questionType] =
-    (current.questionTypeAttempts[event.questionType] ?? 0) + 1;
+  if (event.source === "review" && typeof event.confidenceBefore === "number" && Number.isFinite(event.confidenceBefore) && event.confidenceBefore >= 0 && event.confidenceBefore <= 100) {
+    next.preFeedbackCount = (next.preFeedbackCount ?? 0) + 1;
+    next.preFeedbackConfidenceSum = (next.preFeedbackConfidenceSum ?? 0) + event.confidenceBefore;
+    next.preFeedbackOutcomeSum = (next.preFeedbackOutcomeSum ?? 0) + (event.outcome === "correct" ? 100 : event.outcome === "partial" ? 50 : 0);
+  }
+  next.lastOutcome = event.outcome;
+  next.lastQuestionType = event.questionType;
+  next.questionTypeAttempts[event.questionType] =
+    (next.questionTypeAttempts[event.questionType] ?? 0) + 1;
 
   if (event.outcome === "correct") {
-    current.correct += 1;
-    current.streak += 1;
+    next.correct += 1;
+    next.streak += 1;
   } else if (event.outcome === "partial") {
-    current.partial += 1;
-    current.streak = 0;
+    next.partial += 1;
+    next.streak = 0;
   } else {
-    current.incorrect += 1;
-    current.streak = 0;
+    next.incorrect += 1;
+    next.streak = 0;
   }
 
   const dimension: MasteryDimension =
@@ -122,20 +141,22 @@ export function recordLearningEvent(event: LearningEvent): ConceptMastery {
       : event.questionType === "reverse" ? "transfer"
       : "recall";
 
-  const oldScore = current.dimensionScores[dimension] ?? 0;
+  const oldScore = next.dimensionScores[dimension] ?? 0;
   const outcomeScore = event.outcome === "correct" ? 100 : event.outcome === "partial" ? 60 : 0;
-  current.dimensionScores[dimension] = Math.round(oldScore * 0.65 + outcomeScore * 0.35);
-  current.lastReviewedAt = event.at;
+  next.dimensionScores[dimension] = Math.round(oldScore * 0.65 + outcomeScore * 0.35);
+  next.lastReviewedAt = event.at;
+  if (typeof event.nextReviewAt === "number" && Number.isFinite(event.nextReviewAt)) next.nextReviewAt = event.nextReviewAt;
+  if (typeof event.reviewLevel === "number" && Number.isFinite(event.reviewLevel)) next.bestLevel = Math.max(next.bestLevel, event.reviewLevel);
 
-  mastery[event.conceptId] = current;
+  mastery[event.conceptId] = next;
   write(STORAGE_KEY, mastery);
 
-  const events = getLearningEvents();
+  const events = read<LearningEvent[]>(EVENT_KEY, []);
   events.push(event);
   write(EVENT_KEY, events.slice(-1000));
   notifyLearningUpdated();
 
-  return current;
+  return next;
 }
 
 export function masteryPercent(value?: ConceptMastery): number {
@@ -180,11 +201,17 @@ export function calibrationGap(value?: ConceptMastery): number {
   return Math.round(Math.abs(confidence - performance) * 100);
 }
 
+/** Only actual pre-feedback judgments; missing legacy values stay unmeasured. */
+export function observedCalibrationGap(value?: ConceptMastery, minimum=3):number|null {
+  const count=value?.preFeedbackCount??0;
+  if(count<minimum||!Number.isFinite(value?.preFeedbackConfidenceSum)||!Number.isFinite(value?.preFeedbackOutcomeSum))return null;
+  return Math.round(((value!.preFeedbackConfidenceSum??0)-(value!.preFeedbackOutcomeSum??0))/count);
+}
 export function learningPriority(value?: ConceptMastery, now = Date.now()): number {
   if (!value || value.attempts === 0) return 100;
   const retention = retentionEstimate(value, now);
   const uncertainty = 1 - masteryPercent(value) / 100;
-  const calibration = calibrationGap(value) / 100;
+  const calibration = Math.abs(observedCalibrationGap(value)??0) / 100;
   const overdueDays = value.nextReviewAt && value.nextReviewAt < now
     ? Math.min(1, (now - value.nextReviewAt) / (7 * 24 * 60 * 60 * 1000))
     : 0;
@@ -257,10 +284,10 @@ export function getNextBestAction(value?: ConceptMastery): NextLearningAction {
 }
 
 export function recordMasteryLevel(conceptId: string, level: number) {
-  const mastery = getMastery();
-  const current = mastery[conceptId];
+  const mastery = read<Record<string, ConceptMastery>>(STORAGE_KEY, {});
+  const current = projectConceptRecord(mastery)[conceptId];
   if (!current) return;
-  current.bestLevel = Math.max(current.bestLevel, level);
+  mastery[conceptId] = { ...current, bestLevel: Math.max(current.bestLevel,level) };
   write(STORAGE_KEY, mastery);
 }
 
@@ -281,7 +308,7 @@ export function adaptiveNeed(value?: ConceptMastery): "new" | "recall" | "unders
   if (!value || value.attempts === 0) return "new";
 
   const retention = retentionEstimate(value);
-  const calibration = Math.abs(confidencePerformanceGap(value));
+  const calibration = Math.abs(observedCalibrationGap(value)??0);
   const score = (dimension: MasteryDimension) => value.dimensionScores[dimension] ?? 0;
 
   if (retention < 0.45) return "retention";
@@ -316,7 +343,7 @@ export function getAdaptiveAction(value?: ConceptMastery): NextLearningAction {
         dimension: "understanding",
         questionType: "why",
         label: "Check your confidence",
-        reason: "Confidence and demonstrated performance are misaligned. Use an explanation task to recalibrate.",
+        reason: "Your recorded pre-feedback confidence and later self-ratings differ. Compare your recall with the reference to recalibrate.",
       };
     case "recall":
       return {

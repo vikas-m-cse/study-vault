@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useModalFocus } from "../services/useModalFocus";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   ArrowUpRight,
@@ -23,6 +24,7 @@ import {
   X,
   Zap,
 } from "lucide-react";
+import { sha256CodeUnits } from "../services/conceptIdentity";
 import type { Note, TipTapNode } from "../types/note";
 import { adaptiveNeed, getAdaptiveAction, getMastery, recordLearningEvent, type QuestionType } from "../services/learningCore";
 
@@ -351,6 +353,8 @@ function makeRevision(note: Note): string {
 }
 
 export default function StudyToolsModal({ note, onClose }: StudyToolsModalProps) {
+  const dialogRef=useRef<HTMLElement>(null);
+  useModalFocus(dialogRef,onClose);
   const [tool, setTool] = useState<StudyTool>("flashcards");
   const [copied, setCopied] = useState(false);
   const [flashcardIndex, setFlashcardIndex] = useState(0);
@@ -371,7 +375,8 @@ export default function StudyToolsModal({ note, onClose }: StudyToolsModalProps)
   const currentMission = mission[missionStep] ?? mission[0];
   const missionScore = missionSubmitted && currentMission ? evaluateAttempt(missionAnswer, currentMission.reference) : 0;
   const missionDone = missionStep >= mission.length - 1 && missionSubmitted && missionScore >= 40;
-  const currentMastery = currentMission ? getMastery()[`${note.id}::${currentMission.concept}`] : undefined;
+  const missionId = currentMission ? note.id+"::tool-v2:"+sha256CodeUnits(JSON.stringify(["mission",currentMission.reference])) : "";
+  const currentMastery = currentMission ? getMastery()[missionId] : undefined;
   const adaptiveMissionAction = getAdaptiveAction(currentMastery);
   const wordCount = note.plainText.trim().split(/\s+/).filter(Boolean).length;
   const conceptCount = keywords(note.plainText, 10).length;
@@ -381,7 +386,8 @@ export default function StudyToolsModal({ note, onClose }: StudyToolsModalProps)
   const missedCards = flashcards.map((_, index) => index).filter(index => flashcardRatings[index] === "missed");
   const currentFlashcard = flashcards[flashcardIndex];
   const flashcardConcept = currentFlashcard ? conceptName(currentFlashcard.question.replace(/^What is (?:the core idea behind |the role of |the concept of )/i, "")) : "this concept";
-  const flashcardMastery = currentFlashcard ? getMastery()[note.id + "::" + flashcardConcept] : undefined;
+  const flashcardId = currentFlashcard ? note.id+"::tool-v2:"+sha256CodeUnits(JSON.stringify(["flashcard",currentFlashcard.question,currentFlashcard.answer])) : "";
+  const flashcardMastery = currentFlashcard ? getMastery()[flashcardId] : undefined;
   const flashcardNeed = adaptiveNeed(flashcardMastery);
   const flashcardAction = getAdaptiveAction(flashcardMastery);
 
@@ -390,7 +396,8 @@ export default function StudyToolsModal({ note, onClose }: StudyToolsModalProps)
   useEffect(() => {
     if (tool !== "flashcards") return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.code === "Space" && document.activeElement?.tagName !== "TEXTAREA") {
+      if(event.defaultPrevented||!dialogRef.current?.contains(document.activeElement)||document.activeElement?.closest("button,input,textarea,select,a,[contenteditable=true]"))return;
+      if (event.code === "Space") {
         event.preventDefault();
         if (!deckComplete) setFlashcardFlipped(value => !value);
       }
@@ -427,7 +434,8 @@ export default function StudyToolsModal({ note, onClose }: StudyToolsModalProps)
     setFlashcardRatings(prev => ({ ...prev, [flashcardIndex]: outcome }));
 
     recordLearningEvent({
-      conceptId: note.id + "::" + flashcardConcept,
+                            source: "study-tool",
+      conceptId: flashcardId,
       questionType: "recall",
       outcome: outcome === "known" ? "correct" : "incorrect",
       confidence: outcome === "known" ? 80 : 30,
@@ -476,7 +484,7 @@ export default function StudyToolsModal({ note, onClose }: StudyToolsModalProps)
 
   return (
     <div className="study-tools-backdrop" role="presentation" onMouseDown={onClose}>
-      <section className="study-tools-modal" role="dialog" aria-modal="true" aria-label="StudyVault learning studio" onMouseDown={e => e.stopPropagation()}>
+      <section ref={dialogRef} tabIndex={-1} className="study-tools-modal" role="dialog" aria-modal="true" aria-label="StudyVault learning studio" onMouseDown={e => e.stopPropagation()}>
         <div className="study-tools-noise" aria-hidden="true" />
 
         <header className="study-tools-header">
@@ -598,7 +606,8 @@ export default function StudyToolsModal({ note, onClose }: StudyToolsModalProps)
                               : "recall";
                           const outcome = missionScore >= 70 ? "correct" : missionScore >= 40 ? "partial" : "incorrect";
                           recordLearningEvent({
-                            conceptId: `${note.id}::${currentMission.concept}`,
+                            source: "study-tool",
+                            conceptId: missionId,
                             questionType,
                             outcome,
                             confidence: missionConfidence * 20,

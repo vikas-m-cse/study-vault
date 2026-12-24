@@ -5,9 +5,10 @@ import { AddResourceModal } from "../components/AddResourceModal";
 import Resources from "../Resources";
 import Notes from "../Notes";
 import App from "../App";
+import { bindWorkspaceAccount } from "../services/workspaceScope";
 import { GlobalSearch } from "../components/GlobalSearch";
 import { saveSubjects } from "../services/storage";
-import { getAllNotes } from "../services/noteStorage";
+import { createNote, getAllNotes } from "../services/noteStorage";
 import type { Resource } from "../types/resource";
 import type { Subject } from "../Subjects";
 
@@ -34,6 +35,8 @@ vi.mock("../services/cloudAutoSync", () => ({
     syncFolderDeletion: vi.fn(async () => undefined),
     syncTimetable: vi.fn(async () => undefined),
     flushPendingCloudSync: vi.fn(async () => ({ synced: 0, pending: 0 })),
+    getPendingCloudChanges: vi.fn(()=>[]),
+    SYNC_QUEUE_EVENT: "studyvault:sync-queue-updated",
 }));
 
 const subjects: Subject[] = [{
@@ -173,7 +176,7 @@ describe("Notes and application regression", () => {
         );
 
         expect(await screen.findByRole("option")).toBeTruthy();
-        await user.click(screen.getByRole("tab", { name: "Resources" }));
+        await user.click(screen.getByRole("button", { name: "Resources" }));
         await user.click(screen.getByRole("option"));
         expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ id: resource.id, type: "Resource" }));
     });
@@ -202,7 +205,7 @@ describe("Notes and application regression", () => {
         );
 
         await screen.findByRole("option");
-        const input = await screen.findByRole("textbox", { name: "Search your knowledge" });
+        const input = await screen.findByRole("combobox", { name: "Search your knowledge" });
         await user.click(input);
         await user.keyboard("{ArrowDown}{Enter}");
         expect(onSelect).toHaveBeenCalledTimes(1);
@@ -253,16 +256,37 @@ describe("Notes and application regression", () => {
     });
 
     it("renders the existing application shell and Notes navigation", async () => {
+        bindWorkspaceAccount("test-user");
+        await saveSubjects(subjects);
         const user = userEvent.setup();
         render(<App />);
         expect(await screen.findByRole("heading", { name: /Build knowledge.*that stays\./i })).toBeTruthy();
         await user.click(screen.getByRole("button", { name: "Notes" }));
-        expect(await screen.findByRole("heading", { name: /Give your ideas.*room to grow\./i })).toBeTruthy();
+        expect(await screen.findByRole("heading", { name: /^Notes$/i, level: 1 })).toBeTruthy();
         fireEvent.keyDown(window, { key: "k", ctrlKey: true });
         expect(await screen.findByRole("dialog", { name: "Search your knowledge" })).toBeTruthy();
-        await user.type(screen.getByRole("textbox", { name: "Search your knowledge" }), "Operating Systems");
+        await user.type(screen.getByRole("combobox", { name: "Search your knowledge" }), "Operating Systems");
         await user.click(await screen.findByRole("option", { name: /Operating Systems.*Subject/ }));
-        expect(await screen.findByRole("heading", { name: /Build your.*learning world\./i })).toBeTruthy();
+        expect(await screen.findByRole("heading", { name: /^Operating Systems$/i, level: 1 })).toBeTruthy();
+    });
+
+    it("opens the planner from Dashboard, starts its selected recall session and returns", async () => {
+        bindWorkspaceAccount("test-user");
+        await saveSubjects(subjects);
+        await createNote({
+            id: "planner-demo", title: "Process scheduling", subjectId: 1,
+            content: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "A scheduler chooses the next runnable process." }] }] },
+            plainText: "A scheduler chooses the next runnable process.", tags: [], pinned: false, favourite: false,
+            status: "active", createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z", linkedNoteIds: [],
+        });
+        const user = userEvent.setup();
+        render(<App />);
+        await user.click(await screen.findByRole("button", { name: "Study plan" }));
+        expect(await screen.findByRole("heading", { name: /^Study planner$/i, level: 1 })).toBeTruthy();
+        await user.click(await screen.findByRole("button", { name: "Start recall" }));
+        expect(await screen.findByRole("heading", { name: "Planned recall session" })).toBeTruthy();
+        await user.click(screen.getByRole("button", { name: "Back to study planner" }));
+        expect(await screen.findByRole("heading", { name: /^Study planner$/i, level: 1 })).toBeTruthy();
     });
 
     it("exposes legacy notes as read-only until explicit conversion", async () => {

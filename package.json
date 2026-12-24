@@ -9,10 +9,14 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "predev": "node scripts/prepare-pdf-assets.mjs && node scripts/prepare-ocr-assets.mjs",
+    "prebuild": "node scripts/check-public-config.mjs && node scripts/prepare-pdf-assets.mjs && node scripts/prepare-ocr-assets.mjs",
+    "postbuild": "node scripts/build-offline.mjs && node scripts/bundle-budget.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.76.1",
+    "@tesseract.js-data/eng": "1.0.0",
     "@tiptap/extension-character-count": "^3.31.4",
     "@tiptap/extension-code-block": "^3.31.4",
     "@tiptap/extension-highlight": "^3.31.4",
@@ -26,9 +30,11 @@
     "@tiptap/react": "^3.31.4",
     "@tiptap/starter-kit": "^3.31.4",
     "lucide-react": "^1.49.0",
+    "motion": "^14.0.0",
+    "pdfjs-dist": "6.5.438",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
-    "motion": "^14.0.0"
+    "tesseract.js": "6.0.1"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
