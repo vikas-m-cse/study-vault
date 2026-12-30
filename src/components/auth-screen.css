@@ -40,3 +40,13 @@
 .auth-session-bar button { padding:6px 11px; border:1px solid rgba(255,255,255,.12); border-radius:7px; color:#d9a86c; background:rgba(255,255,255,.035); font-size:10px; font-weight:700; }
 .auth-session-bar button:hover { background:rgba(255,255,255,.08); }
 @media(max-width:700px) { .auth-session-bar { padding:10px 18px 0; } }
+
+/* Auth and recovery use a dark surface, not the light workspace title tokens. */
+.auth-page .auth-card { --sv-title-ink: #f5f6f8; --sv-title-muted: #b8c1ce; }
+.auth-page .auth-card h1 { color: #f5f6f8 !important; }
+.auth-page .auth-divider, .auth-page .auth-footer { color: #a8b3c3; }
+.auth-page .auth-form input::placeholder { color: #625d53 !important; }
+.auth-page :is(button,input,summary):focus-visible { outline: 2px solid #e6b77f; outline-offset: 3px; }
+.auth-page .auth-data-info { margin-top: 18px; color: #b8c1ce; font-size: 12px; line-height: 1.6; }
+.auth-page .auth-data-info summary { color: #edc48f; cursor: pointer; font-weight: 650; }
+.auth-page .auth-release { color: #a8b3c3; display: block; margin-top: 8px; font-size: 10px; }

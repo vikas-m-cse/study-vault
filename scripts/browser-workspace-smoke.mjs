@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { pathToFileURL } from "node:url";
-import { mkdir,writeFile } from "node:fs/promises";
+import { mkdir,writeFile,readFile } from "node:fs/promises";
 const mod=process.env.PLAYWRIGHT_MODULE;
 assert.ok(mod,"Set PLAYWRIGHT_MODULE to the installed Playwright index.mjs");
 const engine=process.env.PLAYWRIGHT_BROWSER||"chromium";
@@ -22,6 +22,31 @@ function fixturePdf(){
 try{
     for(let i=0;i<100;i++){if(await fetch(url).then(r=>r.ok).catch(()=>false))break;if(i===99)throw new Error("Preview did not start");await new Promise(r=>setTimeout(r,200));}
     browser=await driver.launch({headless:true});
+    await mkdir("artifacts/workspace-ux",{recursive:true});
+    const signedOut=await browser.newContext({viewport:{width:1440,height:900},serviceWorkers:"block"});
+    await signedOut.route("https://studyvault-test.supabase.co/**",route=>route.abort());
+    const auth=await signedOut.newPage();
+    await auth.goto(url);
+    const loginTitle=auth.getByRole("heading",{name:"Welcome back"});
+    await loginTitle.waitFor();
+    const contrast=await loginTitle.evaluate(el=>{
+        const rgb=getComputedStyle(el).color.match(/[0-9.]+/g).slice(0,3).map(Number);
+        function luminance(values){return values.map(v=>v/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((sum,v,i)=>sum+v*[.2126,.7152,.0722][i],0);}
+        return (luminance(rgb)+.05)/(luminance([30,37,50])+.05);
+    });
+    assert.ok(contrast>=4.5,"Auth title contrast must exceed 4.5:1");
+    await auth.getByText(/StudyVault [0-9][^ ]* · build /).waitFor();
+    await auth.getByText("Where is my study data?").click();
+    await auth.getByText(/Do not clear your browser storage/).waitFor();
+    await auth.getByText("Where is my study data?").click();
+    await auth.screenshot({path:"artifacts/workspace-ux/auth-desktop.png",fullPage:true});
+    await auth.setViewportSize({width:320,height:720});
+    assert.ok(await auth.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"Auth screen must reflow at 320px");
+    await auth.getByRole("button",{name:"Create an account"}).click();
+    await auth.getByRole("heading",{name:"Create your account"}).waitFor();
+    await auth.screenshot({path:"artifacts/workspace-ux/auth-mobile.png",fullPage:true});
+    await signedOut.close();
+    console.log("Auth contrast "+contrast.toFixed(2)+":1, data guidance, version fingerprint and 320px signup passed.");
     const context=await browser.newContext({viewport:{width:1440,height:900},serviceWorkers:engine==="chromium"?"allow":"block"});
     const user={id:"6faa2c67-3729-4c3a-968f-a7b4df7c8d41",aud:"authenticated",role:"authenticated",email:"learner@example.test",app_metadata:{},user_metadata:{},created_at:"2026-01-01T00:00:00.000Z"};
     const token=Buffer.from(JSON.stringify({alg:"HS256",typ:"JWT"})).toString("base64url")+"."+Buffer.from(JSON.stringify({sub:user.id,aud:"authenticated",role:"authenticated",exp:Math.floor(Date.now()/1000)+3600})).toString("base64url")+".synthetic";
@@ -198,6 +223,30 @@ try{
             await page.getByRole("heading",{name:heading,exact:true,level:1}).waitFor({timeout:15000});
             await verifyReflow(slug+" desktop");await page.screenshot({path:"artifacts/workspace-ux/"+slug+"-desktop.png",fullPage:true});
         }
+        // Real file downloads from the synthetic account, never a production workspace.
+        await page.getByRole("button",{name:"Settings",exact:true}).click();
+        await page.getByRole("button",{name:"Backup and restore",exact:true}).last().click();
+        const backup=page.getByRole("dialog",{name:"Backup & restore"});
+        await backup.getByText(/Estimated full backup/).waitFor();
+        const archiveDownload=page.waitForEvent("download");
+        await backup.getByRole("button",{name:/Export portable archive/}).click();
+        const archive=await archiveDownload;
+        assert.match(archive.suggestedFilename(),/\.svbackup$/);
+        const bytes=await readFile(await archive.path());
+        assert.equal(bytes.subarray(0,8).toString(),"SVBACK02");
+        const manifestLength=bytes.readUInt32BE(8);
+        const manifest=JSON.parse(bytes.subarray(44,44+manifestLength).toString());
+        assert.equal(manifest.format,"studyvault-archive");
+        assert.ok(manifest.attachments.some(file=>file.record.name==="evidence.pdf"));
+        await backup.getByText(/Backup download started/).waitFor();
+        await page.screenshot({path:"artifacts/workspace-ux/backup-archive.png",fullPage:true});
+        const jsonDownload=page.waitForEvent("download");
+        await backup.getByRole("button",{name:/Export full backup/}).click();
+        const legacy=JSON.parse(await readFile(await (await jsonDownload).path(),"utf8"));
+        assert.equal(legacy.version,1);
+        assert.ok(legacy.stores.files.some(file=>file.name==="evidence.pdf"&&file.blob.dataUrl.includes(";base64,")));
+        await backup.getByRole("button",{name:"Close backup window"}).click();
+        console.log("Portable archive and backwards-compatible JSON downloads contain the actual fixture PDF.");
         await collectPolicy();await page.goto(url+"?recovery=1");
         await page.getByRole("heading",{name:"Recovery link unavailable"}).waitFor();
         assert.equal(await page.getByRole("heading",{name:"Build knowledge that stays."}).count(),0);

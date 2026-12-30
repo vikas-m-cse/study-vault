@@ -1,3 +1,4 @@
+import { CLOUD_ATTACHMENT_LIMIT_BYTES, CLOUD_ATTACHMENT_LIMIT_LABEL } from "./services/cloudAttachmentLimits";
 import PasswordRecoveryScreen from "./components/PasswordRecoveryScreen";
 import { recoveryRequested,verifiedRecoveryAccount,markVerifiedRecovery,clearRecovery } from "./services/passwordRecovery";
 import { downloadAttachment,openWebResource } from "./services/resourceSafety";
@@ -61,7 +62,7 @@ import {
     mergeCloudWorkspaceToLocal,
 } from "./services/cloudRestore";
 import { checkCloudReadiness, type CloudReadiness } from "./services/cloudSync";
-import { syncSubjectChanges, syncResource, syncResourceDeletion, flushPendingCloudSync, getPendingCloudChanges, SYNC_QUEUE_EVENT } from "./services/cloudAutoSync";
+import { syncSubjectChanges, syncResource, syncResourceDeletion, flushPendingCloudSync, getPendingCloudChanges, isAttachmentUploadBlocked, SYNC_QUEUE_EVENT } from "./services/cloudAutoSync";
 
 // ---------------------------------------------------------------------------
 // Default subjects shown on first launch (before any user data is saved)
@@ -202,6 +203,7 @@ function WorkspaceApp({ session }: { session: Session }) {
     const [migrationMessage, setMigrationMessage] = useState<string | null>(null);
     const [pendingCloudChanges,setPendingCloudChanges]=useState<number|null>(null);
     const [conflictCount,setConflictCount]=useState(0);
+    const [blockedAttachmentCount,setBlockedAttachmentCount]=useState(0);
     const [queueIssue,setQueueIssue]=useState("");
     const [syncing,setSyncing]=useState(false);
     const [cloudReadiness,setCloudReadiness]=useState<CloudReadiness>("checking");
@@ -212,8 +214,8 @@ function WorkspaceApp({ session }: { session: Session }) {
     const subjectDraftToken = useRef<string | null>(null);
 
     const refreshQueue=useCallback(()=>{
-        try{const pending=getPendingCloudChanges();setPendingCloudChanges(pending.length);setConflictCount(pending.filter(p=>p.conflict).length);setQueueIssue("");}
-        catch(e){setPendingCloudChanges(null);setConflictCount(0);setQueueIssue(e instanceof Error?e.message:"Could not verify pending cloud changes.");}
+        try{const pending=getPendingCloudChanges();setPendingCloudChanges(pending.length);setConflictCount(pending.filter(p=>p.conflict).length);setBlockedAttachmentCount(pending.filter(isAttachmentUploadBlocked).length);setQueueIssue("");}
+        catch(e){setPendingCloudChanges(null);setConflictCount(0);setBlockedAttachmentCount(0);setQueueIssue(e instanceof Error?e.message:"Could not verify pending cloud changes.");}
     },[]);
     const retryPending=useCallback(()=>{
         if(!supabase||retryBusy.current||!navigator.onLine){refreshQueue();return;}
@@ -518,6 +520,7 @@ function WorkspaceApp({ session }: { session: Session }) {
 
         try {
             await syncResource(savedResource);
+            if(savedResource.file&&savedResource.file.size>CLOUD_ATTACHMENT_LIMIT_BYTES)setMigrationMessage(`Resource saved on this device only: it exceeds the configured ${CLOUD_ATTACHMENT_LIMIT_LABEL} cloud limit. Keep an independent copy.`);
         } catch (err) {
             console.error("[StudyVault] Cloud resource sync failed; local data is safe:", err);
             setMigrationMessage("Resource saved on this device, but cloud sync failed. Retry when online.");
@@ -748,7 +751,7 @@ function WorkspaceApp({ session }: { session: Session }) {
                     ) : activePage==="Settings" ? (
                         <WorkspaceSettings account={session.user.email??"Signed in"} preferences={preferences} onPreferences={changePreferences} busy={migrationBusy||syncing} online={online} cloudReady={cloudReadiness==="ready"}
                             onBackup={()=>setIsBackupOpen(true)} onMigrate={handleCloudMigration} onUploadMissing={handleMergeLocalToCloud} onReceiveMissing={handleMergeCloudWorkspace} onRestore={handleCloudRestore} onSignOut={handleSignOut}>
-                            <OfflineCenter cloudReadiness={cloudReadiness} pending={pendingCloudChanges} conflicts={conflictCount} syncing={syncing} queueIssue={queueIssue} onRetry={retryPending} canReview={cloudReadiness==="ready"&&hasWorkspaceLease()&&!migrationBusy&&!syncing} onReview={()=>{
+                            <OfflineCenter cloudReadiness={cloudReadiness} pending={pendingCloudChanges} conflicts={conflictCount} blockedAttachments={blockedAttachmentCount} syncing={syncing} queueIssue={queueIssue} onRetry={retryPending} canReview={cloudReadiness==="ready"&&hasWorkspaceLease()&&!migrationBusy&&!syncing} onReview={()=>{
                                 if(!window.confirm("Save open edits before reviewing cloud changes and study-state checkpoints. StudyVault will reload into the synchronization screen."))return;
                                 try{openSyncReview();}catch(error){setMigrationMessage(error instanceof Error?error.message:"Could not open cloud review.");}
                             }}/>

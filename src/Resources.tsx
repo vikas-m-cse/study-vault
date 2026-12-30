@@ -1,3 +1,4 @@
+import { CLOUD_ATTACHMENT_LIMIT_BYTES } from "./services/cloudAttachmentLimits";
 import { downloadAttachment,openWebResource } from "./services/resourceSafety";
 import { downloadResourceAttachment } from "./services/attachmentSync";
 
@@ -305,7 +306,7 @@ export default function Resources({
                                         </div>
 
                                         <div className="resource-info">
-                                            <h3>{resource.title}</h3>
+                                            <h3>{resource.title}</h3>{resource.file&&resource.file.size>CLOUD_ATTACHMENT_LIMIT_BYTES&&<span style={{fontSize:11,color:"#76540c"}}>Local file · exceeds cloud upload policy</span>}
                                             <p>
                                                 {subject?.name ?? "Unknown subject"}
                                                 {resource.description
