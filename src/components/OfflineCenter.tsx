@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { Cloud, CloudOff, Download, HardDrive, RefreshCw } from "lucide-react";
 import { initializeOffline, offlineStatus, prepareDocumentAssets, requestPersistentStorage, subscribeOffline } from "../services/offline";
+import { CLOUD_ATTACHMENT_LIMIT_LABEL } from "../services/cloudAttachmentLimits";
 import type { CloudReadiness } from "../services/cloudSync";
 import "./offline-center.css";
-type Props={cloudReadiness:CloudReadiness;pending:number|null;conflicts:number;syncing:boolean;onRetry:()=>void;queueIssue:string;onReview:()=>void;canReview:boolean};
-export default function OfflineCenter({cloudReadiness,pending,conflicts,syncing,onRetry,queueIssue,onReview,canReview}:Props){
+type Props={cloudReadiness:CloudReadiness;pending:number|null;conflicts:number;blockedAttachments?:number;syncing:boolean;onRetry:()=>void;queueIssue:string;onReview:()=>void;canReview:boolean};
+export default function OfflineCenter({cloudReadiness,pending,conflicts,blockedAttachments=0,syncing,onRetry,queueIssue,onReview,canReview}:Props){
     const [status,setStatus]=useState(offlineStatus),[expanded,setExpanded]=useState(false),[preparing,setPreparing]=useState(false),[assetProgress,setAssetProgress]=useState(""),[message,setMessage]=useState("");
     useEffect(()=>{const refresh=()=>setStatus(offlineStatus());const unsub=subscribeOffline(refresh);void initializeOffline().then(refresh);return unsub;},[]);
     async function prepare(){setPreparing(true);setMessage("");setAssetProgress("Preparing document assets…");try{await prepareDocumentAssets((n,total)=>setAssetProgress("Downloaded "+n+" / "+total+" static assets"));setMessage("PDF and English OCR runtimes retained on this device. Your actual PDFs must also be saved locally.");}catch(e){setMessage(e instanceof Error?e.message:"Preparation failed.");}finally{setPreparing(false);setAssetProgress("");}}
@@ -13,6 +14,7 @@ export default function OfflineCenter({cloudReadiness,pending,conflicts,syncing,
     return <section className="sv-offline-center" aria-label="Device and synchronization status">
         <div className="sv-offline-bar"><div className="sv-offline-signal">{status.online?<Cloud size={18}/>:<CloudOff size={18}/>}<strong>{status.online?"Online":"Offline — local work stays here"}</strong><span>{pending===null?"Queue not verified":conflicts?conflicts+" conflict"+(conflicts===1?"":"s"):pending?pending+" pending changes":"No queued changes"}</span><span className="sv-offline-shell">{shell}</span></div><button type="button" onClick={()=>setExpanded(v=>!v)} aria-expanded={expanded}>Device & sync {expanded?"−":"+"}</button></div>
         {status.online&&cloudReadiness!=="ready"&&<p role="status" className="sv-offline-warning">{cloudReadiness==="checking"?"Checking whether the cloud supports this workspace version…":cloudReadiness==="schema-update"?"Cloud setup needs an update. Your notes and resources stay on this device; cloud upload and restore are not ready. Export a local backup to protect your work.":"Cloud compatibility could not be checked. Keep working locally, export a backup, or retry the connection."}</p>}
+        {blockedAttachments>0&&<p role="status" className="sv-offline-warning">{blockedAttachments} attachment{blockedAttachments===1?" is":"s are"} saved locally but exceed the configured {CLOUD_ATTACHMENT_LIMIT_LABEL} cloud upload limit. Automatic upload retries are paused for these files; keep an independent copy.</p>}
         {queueIssue&&<p role="alert" className="sv-offline-warning">{queueIssue}</p>}
         {(expanded||status.state==="update-ready")&&<div className="sv-offline-details">
             <div><h3>Cross-device access</h3><p>Pending changes retry when you reconnect with StudyVault open. Newer remote versions need review. The compatibility check verifies read access only; no queued changes does not prove a cloud backup.</p><div className="sv-offline-actions"><button type="button" onClick={onRetry} disabled={!status.online||syncing||!!queueIssue}><RefreshCw size={15}/>{syncing?"Checking…":"Check cloud & retry"}</button><button type="button" onClick={onReview} disabled={!status.online||!canReview}>Review other devices</button></div></div>

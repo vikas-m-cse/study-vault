@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Note } from "../types/note";
 import { bindWorkspaceAccount, RETRY_QUEUE_KEY, workspaceStorage } from "../services/workspaceScope";
-import { flushPendingCloudSync, getCloudConflicts, getPendingCloudChanges, keepLocalConflict, syncNote, syncNoteDeletion } from "../services/cloudAutoSync";
+import { flushPendingCloudSync, getCloudConflicts, getPendingCloudChanges, isAttachmentUploadBlocked, syncResource, keepLocalConflict, syncNote, syncNoteDeletion } from "../services/cloudAutoSync";
 
+import { CLOUD_ATTACHMENT_LIMIT_BYTES } from "../services/cloudAttachmentLimits";
 import { CloudConflictError, rememberCloudRevision } from "../services/cloudRevision";
 
 const mocks = vi.hoisted(() => ({
@@ -28,6 +29,18 @@ beforeEach(() => {
 
 afterEach(()=>vi.restoreAllMocks());
 describe("durable account-bound cloud queue", () => {
+    it("preserves an oversized attachment queue and never attempts its automatic upload",async()=>{
+        const resource={id:"large-pdf",title:"Large PDF",description:"",type:"PDF" as const,subjectId:1,createdAt:"2026-01-01",file:{size:CLOUD_ATTACHMENT_LIMIT_BYTES+1} as File};
+        await syncResource(resource);
+        expect(mocks.upsert).not.toHaveBeenCalled();
+        expect(getPendingCloudChanges().filter(isAttachmentUploadBlocked)).toHaveLength(1);
+        await flushPendingCloudSync();
+        expect(mocks.upsert).not.toHaveBeenCalled();
+        expect(getPendingCloudChanges()).toHaveLength(1);
+        await syncResource({...resource,type:"Link",file:undefined,url:"https://example.com"});
+        expect(mocks.upsert).toHaveBeenCalledTimes(1);
+        expect(getPendingCloudChanges()).toHaveLength(0);
+    });
     it("queues offline edits without contacting cloud and preserves corrupt queues",async()=>{
         vi.spyOn(navigator,"onLine","get").mockReturnValue(false);
         await syncNote(note);

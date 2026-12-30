@@ -1,3 +1,4 @@
+import { CLOUD_ATTACHMENT_LIMIT_BYTES, CLOUD_ATTACHMENT_LIMIT_LABEL } from "../services/cloudAttachmentLimits";
 import { safeWebUrl,validateNewAttachment } from "../services/resourceSafety";
 import { useModalFocus } from "../services/useModalFocus";
 
@@ -308,7 +309,8 @@ export function AddResourceModal({
                                 required={!isEditing}
                             hidden
                         />
-                        <p style={{fontSize:12,color:"#526574",margin:"4px 0"}}>Up to 100 MB. PDFs open in the reader; other files download for use in a trusted external application.</p>
+                        <p style={{fontSize:12,color:"#526574",margin:"4px 0"}}>Up to 100 MiB locally; cloud upload policy: {CLOUD_ATTACHMENT_LIMIT_LABEL}. PDFs open in the reader; other files download for use in a trusted external application.</p>
+                        {file&&file.size>CLOUD_ATTACHMENT_LIMIT_BYTES&&<p role="status" style={{fontSize:12,color:"#76540c"}}>This original will be saved on this device only. Keep an independent copy; it will not be uploaded automatically.</p>}
                     </>
                 )}
 

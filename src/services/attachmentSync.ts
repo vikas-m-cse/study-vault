@@ -1,4 +1,5 @@
 import { MAX_ATTACHMENT_BYTES } from "./resourceSafety";
+import { assertCloudAttachmentSize } from "./cloudAttachmentLimits";
 import { parseAttachmentPath } from "./attachmentPath";
 export { parseAttachmentPath } from "./attachmentPath";
 import { supabase } from "../lib/supabase";
@@ -31,7 +32,7 @@ export async function uploadResourceAttachment(
     resourceId: string,
     file: File
 ): Promise<string> {
-    if (file.size>MAX_ATTACHMENT_BYTES) throw new CloudSyncError("This attachment exceeds the 100 MB cloud upload limit. Your local file is retained.");
+    assertCloudAttachmentSize(file.size);
     if (!resourceId.trim()) throw new CloudSyncError("A resource ID is required for its attachment.");
     const userId = await requireUserId();
     if (!supabase) throw new CloudSyncError("Supabase is not configured.");

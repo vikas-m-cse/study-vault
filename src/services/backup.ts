@@ -1,3 +1,4 @@
+import { ARCHIVE_EXTENSION, buildBackupArchive, readBackupArchive } from "./backupArchive";
 import { hasUnfinishedLocalDrafts } from "./localDraftGuard";
 import { hasWorkspaceLease } from "./workspaceLease";
 import { downloadAttachment } from "./resourceSafety";
@@ -45,27 +46,51 @@ function transactionResult(transaction: IDBTransaction): Promise<void> {
   });
 }
 
-function blobToDataUrl(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => typeof reader.result === "string" ? resolve(reader.result) : reject(new Error("Could not encode an attachment."));
-    reader.onerror = () => reject(reader.error ?? new Error("Could not read an attachment."));
-    reader.readAsDataURL(blob);
-  });
+/** Exact v1 JSON size without reading attachment bytes. The base64 expansion is
+ * four ASCII bytes per three input bytes, with padding for the final chunk. */
+function encodedRecordSkeleton(value: unknown): { json:string; blob?:Blob } {
+  if (!value || typeof value !== "object" || !("blob" in value)) return {json:JSON.stringify(value)};
+  const record = value as Record<string, unknown>;
+  if (!(record.blob instanceof Blob)) return {json:JSON.stringify(value)};
+  const blob = record.blob;
+  return {json:JSON.stringify({...record,blob:{__studyVaultBlob:true,type:blob.type,dataUrl:"data:application/octet-stream;base64,"} satisfies EncodedBlob}),blob};
 }
 
-async function encodeRecord(value: unknown): Promise<unknown> {
-  if (!value || typeof value !== "object" || !("blob" in value)) return value;
-  const record = value as Record<string, unknown>;
-  if (!(record.blob instanceof Blob)) return value;
-  return {
-    ...record,
-    blob: {
-      __studyVaultBlob: true,
-      type: record.blob.type,
-      dataUrl: await blobToDataUrl(record.blob),
-    } satisfies EncodedBlob,
-  };
+type BackupSnapshot = {backup:Backup; raw:Record<string,unknown[]>; records:Record<string,ReturnType<typeof encodedRecordSkeleton>[]>};
+async function readBackupSnapshot():Promise<BackupSnapshot> {
+  const db=await openStudyVaultDB(),tx=db.transaction([...STORE_NAMES],"readonly"),done=transactionResult(tx);
+  const entries=await Promise.all(STORE_NAMES.map(async name=>[name,await requestResult<unknown[]>(tx.objectStore(name).getAll())] as const));
+  await done;
+  const backup:Backup={format:BACKUP_FORMAT,version:BACKUP_VERSION,exportedAt:new Date().toISOString(),stores:Object.fromEntries(STORE_NAMES.map(name=>[name,[]])),localState:currentSettings()};
+  return {backup,raw:Object.fromEntries(entries),records:Object.fromEntries(entries.map(([name,records])=>[name,records.map(encodedRecordSkeleton)]))};
+}
+function snapshotSize({backup,records}:BackupSnapshot):number {
+  let size=new Blob([JSON.stringify(backup)]).size;
+  for(const name of STORE_NAMES){
+    const items=records[name];
+    size+=Math.max(0,items.length-1);
+    for(const item of items)size+=new Blob([item.json]).size+(item.blob?4*Math.ceil(item.blob.size/3):0);
+  }
+  return size;
+}
+export async function estimateStudyVaultBackup():Promise<{bytes:number;attachments:number;attachmentBytes:number}> {
+  const snapshot=await readBackupSnapshot(),files=snapshot.records[STORE_FILES];
+  return {bytes:snapshotSize(snapshot),attachments:files.length,attachmentBytes:files.reduce((sum,item)=>sum+(item.blob?.size??0),0)};
+}
+/** Read in bounded, 3-byte-aligned chunks to avoid constructing giant base64 strings. */
+async function appendEncoded(parts:BlobPart[],item:ReturnType<typeof encodedRecordSkeleton>):Promise<void>{
+  if(!item.blob){parts.push(item.json);return;}
+  const marker='"dataUrl":"data:application/octet-stream;base64,';
+  const start=item.json.lastIndexOf(marker)+marker.length;
+  parts.push(item.json.slice(0,start));
+  const chunkSize=3*256*1024;
+  for(let offset=0;offset<item.blob.size;offset+=chunkSize){
+    const bytes=new Uint8Array(await item.blob.slice(offset,offset+chunkSize).arrayBuffer());
+    let binary="";
+    for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
+    parts.push(btoa(binary));
+  }
+  parts.push(item.json.slice(start));
 }
 
 function decodeBlob(value: unknown): unknown {
@@ -106,31 +131,34 @@ function validateBackup(value: unknown): asserts value is Backup {
   }
 }
 
-export async function downloadStudyVaultBackup(): Promise<void> {
-  const db = await openStudyVaultDB();
-  const tx = db.transaction([...STORE_NAMES], "readonly");
-  const completed = transactionResult(tx);
-  const storeEntries = await Promise.all(STORE_NAMES.map(async (name) => {
-    const records = await requestResult<unknown[]>(tx.objectStore(name).getAll());
-    return [name, await Promise.all(records.map(encodeRecord))] as const;
-  }));
-  await completed;
-
-  const localState: Record<string, string> = {};
-  for (const key of workspaceStorage.keys().filter(isPortableWorkspaceKey)) {
-    const value = workspaceStorage.getItem(key);
-    if (value !== null) localState[key] = value;
+export async function buildStudyVaultBackup():Promise<Blob>{
+  const snapshot=await readBackupSnapshot(),size=snapshotSize(snapshot);
+  if(size>MAX_BACKUP_BYTES)throw new Error("This backup would exceed the 512 MiB JSON limit. All study data is retained. Download important original attachments individually and keep this workspace intact; do not delete files to make the backup fit.");
+  // Keep format v1 and all settings compatible with existing releases.
+  const {backup,records}=snapshot;
+  const parts:BlobPart[]=['{"format":'+JSON.stringify(backup.format)+',"version":'+backup.version+',"exportedAt":'+JSON.stringify(backup.exportedAt)+',"stores":{'];
+  for(let i=0;i<STORE_NAMES.length;i++){
+    const name=STORE_NAMES[i];if(i)parts.push(",");
+    parts.push(JSON.stringify(name)+":[");
+    const items=records[name];
+    for(let j=0;j<items.length;j++){if(j)parts.push(",");await appendEncoded(parts,items[j]);}
+    parts.push("]");
   }
-
-  const backup: Backup = {
-    format: BACKUP_FORMAT,
-    version: BACKUP_VERSION,
-    exportedAt: new Date().toISOString(),
-    stores: Object.fromEntries(storeEntries),
-    localState,
-  };
-  const blob=new Blob([JSON.stringify(backup)],{type:"application/json"});
-  if(blob.size>MAX_BACKUP_BYTES)throw new Error("This single-file backup exceeds 512 MB. Keep your existing workspace and export a smaller library.");
+  parts.push('},"localState":'+JSON.stringify(backup.localState)+'}');
+  const blob=new Blob(parts,{type:"application/json"});
+  if(blob.size!==size||blob.size>MAX_BACKUP_BYTES)throw new Error("Backup validation failed. Your workspace was not changed.");
+  return blob;
+}
+export async function buildStudyVaultArchive():Promise<Blob>{
+  const {backup,raw}=await readBackupSnapshot();
+  const files=raw[STORE_FILES];
+  return buildBackupArchive({...backup,stores:{...raw,[STORE_FILES]:[]}},files);
+}
+export async function downloadStudyVaultArchive():Promise<void>{
+  downloadAttachment(await buildStudyVaultArchive(),`studyvault-backup-${new Date().toISOString().slice(0,10)}${ARCHIVE_EXTENSION}`);
+}
+export async function downloadStudyVaultBackup():Promise<void>{
+  const blob=await buildStudyVaultBackup();
   downloadAttachment(blob,`studyvault-backup-${new Date().toISOString().slice(0,10)}.json`);
 }
 
@@ -166,7 +194,7 @@ export async function recoverInterruptedBackupRestore():Promise<void>{
     catch{throw new Error("Backup recovery needs additional browser storage. Free space without clearing StudyVault data, then retry.");}
     await clearJournal(db);
 }
-function validateAndDecode(parsed:Backup):Map<string,unknown[]>{
+function validateAndDecode(parsed:Backup,fromArchive=false):Map<string,unknown[]>{
     const decoded=new Map<string,unknown[]>();
     for(const name of STORE_NAMES){
         const ids=new Set<string|number>();
@@ -181,7 +209,7 @@ function validateAndDecode(parsed:Backup):Map<string,unknown[]>{
             if(name===STORE_NOTES&&(typeof value.title!=="string"||("content" in value&&!isValidTipTapDocument(value.content)&&typeof value.plainText!=="string")))throw new Error("Backup contains an invalid note without recoverable text.");
             if(name===STORE_FILES){
                 if(typeof value.name!=="string"||typeof value.mimeType!=="string")throw new Error("Backup contains invalid attachment metadata.");
-                const blob=decodeBlob(value.blob);
+                const blob=fromArchive?value.blob:decodeBlob(value.blob);
                 if(!(blob instanceof Blob))throw new Error("Backup contains invalid attachment bytes.");
                 return {...value,blob};
             }
@@ -196,10 +224,11 @@ function validateAndDecode(parsed:Backup):Map<string,unknown[]>{
 }
 
 export async function restoreStudyVaultBackup(file:File):Promise<void>{
-    if(file.size>MAX_BACKUP_BYTES)throw new Error("This backup exceeds the 512 MB single-file import limit.");
+    const fromArchive=file.name.toLowerCase().endsWith(ARCHIVE_EXTENSION);
+    if(!fromArchive&&file.size>MAX_BACKUP_BYTES)throw new Error("This JSON backup exceeds the 512 MiB import limit.");
     assertRestoreSafe();
-    const parsed:unknown=JSON.parse(await file.text());validateBackup(parsed);
-    const decoded=validateAndDecode(parsed);
+    const parsed:unknown=fromArchive?await readBackupArchive(file):JSON.parse(await file.text());validateBackup(parsed);
+    const decoded=validateAndDecode(parsed,fromArchive);
     assertRestoreSafe();
     await recoverInterruptedBackupRestore();
     const db=await openStudyVaultDB();

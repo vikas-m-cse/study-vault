@@ -1,10 +1,11 @@
 import { Archive,CloudDownload,CloudUpload,HardDrive,LogOut,Monitor,ShieldCheck } from "lucide-react";
 import type { ReactNode } from "react";
+import { buildLabel } from "../services/release";
 import type { WorkspacePreferences } from "../services/workspacePreferences";
 type Props={account:string;preferences:WorkspacePreferences;onPreferences:(next:WorkspacePreferences)=>void;children:ReactNode;busy:boolean;onBackup:()=>void;onMigrate:()=>void;onUploadMissing:()=>void;onReceiveMissing:()=>void;onRestore:()=>void;onSignOut:()=>void;online:boolean;cloudReady:boolean};
 export default function WorkspaceSettings({account,preferences,onPreferences,children,busy,onBackup,onMigrate,onUploadMissing,onReceiveMissing,onRestore,onSignOut,online,cloudReady}:Props){
     return <div className="ws-settings">
-        <header className="ws-page-heading"><h1>Settings</h1><p>Manage your workspace, this device, and your account.</p></header>
+        <header className="ws-page-heading"><h1>Settings</h1><p>Manage your workspace, this device, and your account.</p><small>{buildLabel}</small></header>
         <div className="ws-settings-grid">
             <section className="ws-panel"><div className="ws-section-title"><Monitor size={20}/><h2>Appearance & accessibility</h2></div>
                 <label className="ws-setting-row"><div><strong>Reduce motion</strong><small>Disable decorative motion and transitions. Your system preference is also respected.</small></div><input type="checkbox" checked={preferences.reduceMotion} onChange={e=>onPreferences({...preferences,reduceMotion:e.target.checked})}/></label>

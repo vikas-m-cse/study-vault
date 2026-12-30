@@ -7,7 +7,8 @@ import {
   STORE_RESOURCES,
   STORE_SUBJECTS,
 } from "./database";
-import { restoreStudyVaultBackup } from "./backup";
+import { webcrypto } from "node:crypto";
+import { buildStudyVaultArchive, buildStudyVaultBackup, estimateStudyVaultBackup, restoreStudyVaultBackup } from "./backup";
 
 function fileWithText(text: string): File {
   const file = new File([text], "studyvault-backup.json", { type: "application/json" });
@@ -101,6 +102,43 @@ describe("StudyVault backup restore", () => {
     expect(localStorage.getItem("studyvault-theme")).toBe("light");
   });
 
+  it("exports exact-size compatible v1 data and preserves multi-chunk attachments", async () => {
+    await restoreStudyVaultBackup(fileWithText(JSON.stringify(makeBackup())));
+    const bytes = new Uint8Array(3*256*1024+5);
+    for(let i=0;i<bytes.length;i++) bytes[i]=i%251;
+    await putRecord(STORE_FILES,{id:"file-1",name:"資料.pdf",mimeType:"application/pdf",blob:new Blob([bytes],{type:"application/pdf"})});
+    const estimate=await estimateStudyVaultBackup();
+    const exported=await buildStudyVaultBackup();
+    expect(estimate.bytes).toBe(exported.size);
+    expect(estimate.attachments).toBe(1);
+    expect(estimate.attachmentBytes).toBe(bytes.length);
+    const text=await exported.text();
+    await restoreStudyVaultBackup(fileWithText(text));
+    const restored=await readRecords(STORE_FILES);
+    expect(restored[0].name).toBe("資料.pdf");
+    expect(Buffer.from(await (restored[0].blob as Blob).arrayBuffer()).equals(Buffer.from(bytes))).toBe(true);
+  });
+
+  it("round trips a binary archive and rejects a damaged attachment before changing records", async () => {
+    const prior=Object.getOwnPropertyDescriptor(globalThis.crypto,"subtle");
+    Object.defineProperty(globalThis.crypto,"subtle",{value:webcrypto.subtle,configurable:true});
+    try {
+      await restoreStudyVaultBackup(fileWithText(JSON.stringify(makeBackup())));
+      const original=await buildStudyVaultArchive();
+      const file=Object.assign(original,{name:"sample.svbackup"}) as File;
+      await putRecord(STORE_NOTES,{id:"other",title:"Other"});
+      await restoreStudyVaultBackup(file);
+      expect(await readRecords(STORE_NOTES)).toHaveLength(1);
+      expect(await (await readRecords(STORE_FILES))[0].blob).toBeInstanceOf(Blob);
+      expect(await ((await readRecords(STORE_FILES))[0].blob as Blob).text()).toBe("hello");
+      const corrupted=Object.assign(new Blob([original.slice(0,-1),new Uint8Array([0])]),{name:"corrupted.svbackup"}) as File;
+      await putRecord(STORE_NOTES,{id:"keep",title:"Keep"});
+      await expect(restoreStudyVaultBackup(corrupted)).rejects.toThrow("integrity check failed");
+      expect(await readRecords(STORE_NOTES)).toHaveLength(2);
+    } finally {
+      if(prior)Object.defineProperty(globalThis.crypto,"subtle",prior);else Reflect.deleteProperty(globalThis.crypto,"subtle");
+    }
+  });
   it("rejects malformed attachment encodings without replacing existing records", async () => {
     const backup = makeBackup();
     const stores = backup.stores as { files: { id: string; name: string; blob: unknown }[] };

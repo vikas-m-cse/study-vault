@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { supabase } from "../lib/supabase";
 import "./auth-screen.css";
+import { buildLabel } from "../services/release";
 import { offlineStatus, subscribeOffline } from "../services/offline";
 import { useEffect } from "react";
 
@@ -131,7 +132,8 @@ export default function AuthScreen() {
                         </p>
                     </>
                 )}
-                <p className="auth-footer">A focused space for everything you learn.</p>
+                <details className="auth-data-info"><summary>Where is my study data?</summary><p>Study material is stored in an account-specific workspace on this browser. Supported records can synchronize to your account, but not all learning history is automatically backed up. Export a private backup from Settings before changing devices or clearing browser data.</p><p>If sign-in fails, reconnect or use the password reset option. Do not clear your browser storage to troubleshoot sign-in.</p></details>
+                <p className="auth-footer">A focused space for everything you learn.<span className="auth-release">{buildLabel}</span></p>
             </section>
         </main>
     );

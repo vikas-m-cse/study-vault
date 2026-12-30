@@ -5,6 +5,7 @@ import { supabase } from "../lib/supabase";
 import { pushWorkspaceRecord, pushWorkspaceDeletion, type WorkspaceCollection, type WorkspaceRecord } from "./cloudSync";
 import { CloudConflictError, knownCloudRevision, newMutation, type MutationPrecondition } from "./cloudRevision";
 import { uploadResourceAttachment } from "./attachmentSync";
+import { CLOUD_ATTACHMENT_LIMIT_BYTES, CloudAttachmentLimitError, assertCloudAttachmentSize } from "./cloudAttachmentLimits";
 import { loadResources, loadSubjects } from "./storage";
 import { getAllFolders, getAllNotes } from "./noteStorage";
 import { assertWorkspaceAccount, getWorkspaceAccountId, RETRY_QUEUE_KEY, workspaceStorage } from "./workspaceScope";
@@ -21,6 +22,7 @@ export type PendingSync = {
     operationId: string;
     expectedRevision: number;
     conflict?: { remote: WorkspaceRecord | null };
+    attachmentBytes?: number;
 };
 
 let flushInProgress = false;
@@ -38,6 +40,7 @@ function readQueue(): PendingSync[] {
         typeof item.recordId==="string"&&item.recordId.trim().length>0&&typeof item.deleted==="boolean"&&
         typeof item.queuedAt==="string"&&typeof item.operationId==="string"&&item.operationId.length>0&&
         (item.expectedRevision===undefined||(Number.isSafeInteger(item.expectedRevision)&&item.expectedRevision>=0))&&
+        (item.attachmentBytes===undefined||(item.collection==="resources"&&!item.deleted&&Number.isSafeInteger(item.attachmentBytes)&&item.attachmentBytes>=0))&&
         (item.conflict===undefined||(item.conflict&&typeof item.conflict==="object"&&"remote" in item.conflict&&
             (item.conflict.remote===null||(item.conflict.remote&&item.conflict.remote.collection===item.collection&&item.conflict.remote.record_id===item.recordId&&Number.isSafeInteger(item.conflict.remote.revision)&&item.conflict.remote.revision>0))))))throw invalidQueue();
     if(new Set(parsed.map(item=>JSON.stringify([item.collection,item.recordId]))).size!==parsed.length)throw invalidQueue();
@@ -61,7 +64,7 @@ function sameRecord(a: PendingSync, b: PendingSync): boolean {
     return a.userId === b.userId && a.collection === b.collection && a.recordId === b.recordId;
 }
 
-function enqueue(collection: WorkspaceCollection, recordId: string, deleted = false): PendingSync {
+function enqueue(collection: WorkspaceCollection, recordId: string, deleted = false, attachmentBytes?:number): PendingSync {
     const userId = getWorkspaceAccountId();
     if (!userId) throw new Error("Sign in before queuing cloud changes.");
     const previous = readQueue().find(existing => existing.userId === userId && existing.collection === collection && existing.recordId === recordId);
@@ -69,6 +72,7 @@ function enqueue(collection: WorkspaceCollection, recordId: string, deleted = fa
         userId, collection, recordId, deleted, queuedAt: new Date().toISOString(),
         ...newMutation(previous?.expectedRevision ?? knownCloudRevision(collection, recordId)),
         ...(previous?.conflict ? { conflict: previous.conflict } : {}),
+        ...(attachmentBytes!==undefined?{attachmentBytes}:{}),
     };
     writeQueue([...readQueue().filter(existing => !sameRecord(item, existing)), item]);
     return item;
@@ -90,6 +94,7 @@ function removeIfCurrent(item: PendingSync): void {
 
 async function uploadResource(resource: Resource, precondition: MutationPrecondition): Promise<void> {
     const { file, ...metadata } = resource;
+    if(file)assertCloudAttachmentSize(file.size);
     const cloudFilePath = file
         ? await uploadResourceAttachment(resource.id, file)
         : resource.cloudFilePath;
@@ -99,6 +104,14 @@ async function uploadResource(resource: Resource, precondition: MutationPrecondi
     }, precondition);
 }
 
+export function isAttachmentUploadBlocked(item:PendingSync):boolean {
+    return !item.deleted&&item.collection==="resources"&&(item.attachmentBytes??0)>CLOUD_ATTACHMENT_LIMIT_BYTES;
+}
+function markAttachmentLimit(item:PendingSync,reason:unknown):void{
+    if(reason instanceof CloudAttachmentLimitError&&isCurrent(item)){
+        writeQueue(readQueue().map(queued=>sameRecord(item,queued)?{...queued,attachmentBytes:reason.fileBytes}:queued));
+    }
+}
 function markConflict(item: PendingSync, reason: unknown): void {
     if (!(reason instanceof CloudConflictError)) return;
     writeQueue(readQueue().map(queued => sameRecord(item, queued) ? { ...queued, conflict: { remote: reason.remote } } : queued));
@@ -134,19 +147,20 @@ async function runOrQueue(
     collection: WorkspaceCollection,
     recordId: string,
     action: (item: PendingSync) => Promise<void>,
-    deleted = false
+    deleted = false, attachmentBytes?:number
 ): Promise<void> {
     // Persist intent before attempting any network request. A newer local
     // mutation supersedes the same record's older queued operation.
-    const item = enqueue(collection, recordId, deleted);
+    const item = enqueue(collection, recordId, deleted, attachmentBytes);
     await serialize(async () => {
         const current=readQueue().find(queued=>sameRecord(item,queued)&&queued.operationId===item.operationId);
-        if (!current || current.conflict || !navigator.onLine) return;
+        if (!current || current.conflict || !navigator.onLine || isAttachmentUploadBlocked(current)) return;
         try {
             await action(current);
             removeIfCurrent(current);
         } catch (reason) {
             markConflict(current, reason);
+            markAttachmentLimit(current,reason);
             throw reason;
         }
     });
@@ -173,7 +187,7 @@ export async function syncSubjectChanges(current: Subject[], previous: Subject[]
 
 export async function syncResource(resource: Resource): Promise<void> {
     if (!supabase) return;
-    await runOrQueue("resources", resource.id, (queued) => uploadResource(resource, queued));
+    await runOrQueue("resources", resource.id, (queued) => uploadResource(resource, queued),false,resource.file?.size);
 }
 
 export async function syncResourceDeletion(id: string): Promise<void> {
@@ -277,13 +291,14 @@ export async function flushPendingCloudSync(): Promise<{ synced: number; pending
             let synced = 0;
 
             for (const item of mine) {
-                if (!isCurrent(item) || item.conflict) continue;
+                if (!isCurrent(item) || item.conflict || isAttachmentUploadBlocked(item)) continue;
                 try {
                     await retryOne(item);
                     removeIfCurrent(item);
                     synced += 1;
                 } catch (reason) {
                     markConflict(item, reason);
+                    markAttachmentLimit(item,reason);
                     console.warn("[StudyVault] Cloud retry remains pending:", item.collection, item.recordId, reason);
                 }
             }
